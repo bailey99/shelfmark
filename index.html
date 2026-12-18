@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><style>body{margin:0}</style>
 <title>Shelfmark</title>
-<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. A sidebar holds Library, Table and Stats pages plus combinable type and status filters. The library is a dense poster wall; tap a poster to rate, track progress and add notes. Search Open Library, TMDB (optional key), Wikidata and TVMaze or add titles by hand. Saves in the browser with JSON backup and restore.">
+<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. A sidebar holds Library, Table and Stats pages plus combinable type and status filters. The library is a dense poster wall; tap a poster to rate, track progress and add notes. Search Open Library, TMDB (optional key), Wikidata and TVMaze or add titles by hand. Filter by genre, track finish dates and see a per-year count. Saves in the browser with JSON backup and restore.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -95,14 +95,43 @@ const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const toNum=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:0};
 const toggle=(arr,k)=>arr.includes(k)?arr.filter(x=>x!==k):[...arr,k];
+const isoOf=ts=>{const d=new Date(ts);const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`};
+/* Genres: a short, tidy list of up to 3 names per item. */
+const titleCase=s=>s.replace(/\b([a-z])/g,m=>m.toUpperCase());
+function cleanGenres(list){
+  const out=[];
+  const parts=[];
+  (list||[]).forEach(g=>String(g||'').split(/\s+&\s+/).forEach(x=>parts.push(x)));
+  parts.forEach(g=>{
+    let n=String(g||'').replace(/\s+(film|movie|television series|tv series)$/i,'').replace(/[_]+/g,' ').trim();
+    if(/^(sci[- ]?fi|science[- ]fiction)$/i.test(n))n='Science Fiction';
+    if(!n||n.length>28||/[()\d]/.test(n))return;
+    n=titleCase(n.toLowerCase());
+    if(!out.includes(n))out.push(n);
+  });
+  return out.slice(0,3);
+}
+/* Open Library subjects are messy, so keep only the ones that are real genres. */
+const BOOK_GENRES=['science fiction','fantasy','mystery','thriller','suspense','romance','horror','historical fiction','biography','autobiography','memoir','history','young adult','children','adventure','classics','poetry','humor','crime','detective','philosophy','psychology','self-help','business','science','travel','cooking','graphic novels','dystopia','war','politics','religion','essays','short stories','literary fiction','fiction','nonfiction','non-fiction'];
+function bookGenres(subjects){
+  const found=[];
+  (subjects||[]).forEach(sub=>{
+    const t=String(sub).toLowerCase();
+    const hit=BOOK_GENRES.find(g=>t===g||t===g+'s'||t.endsWith(' '+g)&&t.length<=g.length+14&&!/[(),]/.test(t));
+    if(hit&&!found.includes(hit))found.push(hit);
+  });
+  const sorted=found.filter(g=>g!=='fiction'&&g!=='nonfiction'&&g!=='non-fiction').concat(found.filter(g=>g==='fiction'||g==='nonfiction'||g==='non-fiction'));
+  return cleanGenres(sorted);
+}
 
 /* ---------- data helpers ---------- */
 function blank(c,status){
   const now=Date.now();
   const it={id:uid(),type:c.type,title:c.title,creator:c.creator||'',year:c.year?String(c.year):'',cover:c.cover||'',
     status,rating:0,notes:'',added:now,updated:now,
-    pages:c.pages||0,pagesRead:0,totalEpisodes:c.totalEpisodes||0,epsWatched:0,season:1,seasonCounts:c.seasonCounts||null};
-  if(status==='done'){ if(it.pages)it.pagesRead=it.pages; if(it.totalEpisodes)it.epsWatched=it.totalEpisodes; }
+    pages:c.pages||0,pagesRead:0,totalEpisodes:c.totalEpisodes||0,epsWatched:0,season:1,seasonCounts:c.seasonCounts||null,
+    genres:cleanGenres(c.genres),finished:''};
+  if(status==='done'){ if(it.pages)it.pagesRead=it.pages; if(it.totalEpisodes)it.epsWatched=it.totalEpisodes; it.finished=isoOf(now); }
   return it;
 }
 function normalize(raw){
@@ -116,7 +145,9 @@ function normalize(raw){
     added:Number(raw.added)||now,updated:Number(raw.updated)||now,
     pages:toNum(raw.pages),pagesRead:toNum(raw.pagesRead),
     totalEpisodes:toNum(raw.totalEpisodes),epsWatched:toNum(raw.epsWatched),season:toNum(raw.season)||1,
-    seasonCounts:Array.isArray(raw.seasonCounts)?raw.seasonCounts.map(toNum):null
+    seasonCounts:Array.isArray(raw.seasonCounts)?raw.seasonCounts.map(toNum):null,
+    genres:Array.isArray(raw.genres)?cleanGenres(raw.genres):[],
+    finished:/^\d{4}-\d{2}-\d{2}$/.test(String(raw.finished||''))?String(raw.finished):''
   };
 }
 function loadLibrary(){
@@ -143,6 +174,9 @@ function applyPatch(cur,patch,quiet){
   }else if(['pagesRead','pages','epsWatched','totalEpisodes'].some(k=>k in patch)){
     n=autoStatus(n);
   }
+  /* Date finished: filled with today when an item becomes Completed (editable, optional), cleared if it stops being Completed. */
+  if(n.status==='done'&&cur.status!=='done'&&!('finished' in patch)&&!n.finished)n.finished=isoOf(Date.now());
+  else if(n.status!=='done'&&cur.status==='done')n.finished='';
   return n;
 }
 function tvPos(it){
@@ -161,12 +195,12 @@ function makeSamples(){
   const mk=(c,status,extra)=>({...blank(c,status),...extra});
   const t=Date.now(), day=86400000;
   return [
-    mk({type:'book',title:'Dune',creator:'Frank Herbert',year:1965,pages:688},'progress',{pagesRead:240,updated:t-day*1}),
-    mk({type:'book',title:'The Hobbit',creator:'J.R.R. Tolkien',year:1937,pages:310},'done',{rating:9,notes:'Reread it this winter. Bilbo’s riddle scene still holds up.',updated:t-day*6}),
-    mk({type:'movie',title:'Inception',creator:'Christopher Nolan',year:2010},'done',{rating:9,updated:t-day*3}),
-    mk({type:'movie',title:'Parasite',creator:'Bong Joon-ho',year:2019},'saved',{updated:t-day*2}),
-    mk({type:'tv',title:'Breaking Bad',creator:'AMC',year:2008,totalEpisodes:62,seasonCounts:[7,13,13,13,16]},'progress',{epsWatched:20,season:2,updated:t-day*0.5}),
-    mk({type:'tv',title:'Severance',creator:'Apple TV+',year:2022,totalEpisodes:19,seasonCounts:[9,10]},'dropped',{epsWatched:4,rating:6,notes:'Great look, lost me in episode 4. Might come back.',updated:t-day*10})
+    mk({type:'book',title:'Dune',creator:'Frank Herbert',year:1965,pages:688,genres:['Science Fiction','Adventure']},'progress',{pagesRead:240,updated:t-day*1}),
+    mk({type:'book',title:'The Hobbit',creator:'J.R.R. Tolkien',year:1937,pages:310,genres:['Fantasy','Adventure']},'done',{rating:9,notes:'Reread it this winter. Bilbo’s riddle scene still holds up.',updated:t-day*6,finished:isoOf(t-day*6)}),
+    mk({type:'movie',title:'Inception',creator:'Christopher Nolan',year:2010,genres:['Science Fiction','Action','Adventure']},'done',{rating:9,updated:t-day*3,finished:isoOf(t-day*3)}),
+    mk({type:'movie',title:'Parasite',creator:'Bong Joon-ho',year:2019,genres:['Comedy','Thriller','Drama']},'saved',{updated:t-day*2}),
+    mk({type:'tv',title:'Breaking Bad',creator:'AMC',year:2008,genres:['Drama','Crime','Thriller'],totalEpisodes:62,seasonCounts:[7,13,13,13,16]},'progress',{epsWatched:20,season:2,updated:t-day*0.5}),
+    mk({type:'tv',title:'Severance',creator:'Apple TV+',year:2022,genres:['Drama','Science Fiction','Thriller'],totalEpisodes:19,seasonCounts:[9,10]},'dropped',{epsWatched:4,rating:6,notes:'Great look, lost me in episode 4. Might come back.',updated:t-day*10})
   ];
 }
 
@@ -174,16 +208,16 @@ function makeSamples(){
 async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error('http '+r.status);return r.json();}
 const SEARCH={
   async book(q){
-    const j=await getJSON('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,first_publish_year,cover_i,number_of_pages_median&q='+encodeURIComponent(q));
+    const j=await getJSON('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject&q='+encodeURIComponent(q));
     return (j.docs||[]).map(d=>({key:d.key,type:'book',title:d.title,creator:(d.author_name||[]).slice(0,2).join(', '),
-      year:d.first_publish_year||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',pages:d.number_of_pages_median||0}));
+      year:d.first_publish_year||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',pages:d.number_of_pages_median||0,genres:bookGenres(d.subject)}));
   },
   async movie(q){return searchMovies(q)},
   async tv(q){
     const j=await getJSON('https://api.tvmaze.com/search/shows?q='+encodeURIComponent(q));
     return j.slice(0,15).map(x=>x.show).map(s=>({key:'t'+s.id,type:'tv',tvmazeId:s.id,title:s.name,
       creator:(s.network&&s.network.name)||(s.webChannel&&s.webChannel.name)||'',
-      year:(s.premiered||'').slice(0,4),cover:(s.image&&(s.image.medium||s.image.original))||''}));
+      year:(s.premiered||'').slice(0,4),cover:(s.image&&(s.image.medium||s.image.original))||'',genres:cleanGenres(s.genres)}));
   }
 };
 /* Movies: Wikidata (no key). Step 1 finds candidate items by name, step 2 keeps only films and
@@ -192,12 +226,13 @@ async function searchFilms(q){
   const s=await getJSON('https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&language=en&uselang=en&type=item&limit=50&search='+encodeURIComponent(q));
   const ids=(s.search||[]).map(x=>x.id).filter(id=>/^Q\d+$/.test(id));
   if(!ids.length)return [];
-  const sparql='SELECT ?item ?itemLabel ?date ?poster ?wp (GROUP_CONCAT(DISTINCT ?dn;separator=", ") AS ?dirs) WHERE {'
+  const sparql='SELECT ?item ?itemLabel ?date ?poster ?wp (GROUP_CONCAT(DISTINCT ?dn;separator=", ") AS ?dirs) (GROUP_CONCAT(DISTINCT ?gn;separator="|") AS ?genres) WHERE {'
     +' VALUES ?item { '+ids.map(i=>'wd:'+i).join(' ')+' }'
     +' ?item wdt:P31/wdt:P279* wd:Q11424 .'
     +' OPTIONAL { ?item wdt:P577 ?date . }'
     +' OPTIONAL { ?item wdt:P3383 ?poster . }'
     +' OPTIONAL { ?item wdt:P57 ?d . ?d rdfs:label ?dn . FILTER(LANG(?dn)="en") }'
+    +' OPTIONAL { ?item wdt:P136 ?g . ?g rdfs:label ?gn . FILTER(LANG(?gn)="en") }'
     +' OPTIONAL { ?a schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?wp . }'
     +' SERVICE wikibase:label { bd:serviceParam wikibase:language "en" . }'
     +' } GROUP BY ?item ?itemLabel ?date ?poster ?wp';
@@ -208,11 +243,12 @@ async function searchFilms(q){
     const label=b.itemLabel&&b.itemLabel.value;
     if(!label||/^Q\d+$/.test(label))return;
     const y=b.date?parseInt(b.date.value.slice(0,4),10):0;
-    const f=films.get(id)||{id,title:label,year:0,poster:'',wp:'',dirs:''};
+    const f=films.get(id)||{id,title:label,year:0,poster:'',wp:'',dirs:'',genres:''};
     if(y>0&&(!f.year||y<f.year))f.year=y;
     if(!f.poster&&b.poster)f.poster=b.poster.value.replace(/^http:/,'https:')+'?width=600';
     if(!f.wp&&b.wp)f.wp=b.wp.value;
     if(!f.dirs&&b.dirs)f.dirs=b.dirs.value;
+    if(!f.genres&&b.genres)f.genres=b.genres.value;
     films.set(id,f);
   });
   const list=ids.map(id=>films.get(id)).filter(Boolean).slice(0,15);
@@ -225,7 +261,7 @@ async function searchFilms(q){
       Object.values(pages).forEach(p=>{if(p.thumbnail&&p.title)thumbs[p.title]=p.thumbnail.source});
     }catch(e){}
   }
-  return list.map(f=>({key:'w'+f.id,type:'movie',title:f.title,creator:f.dirs,year:f.year||'',cover:thumbs[f.wp]||f.poster||''}));
+  return list.map(f=>({key:'w'+f.id,type:'movie',title:f.title,creator:f.dirs,year:f.year||'',cover:thumbs[f.wp]||f.poster||'',genres:cleanGenres((f.genres||'').split('|'))}));
 }
 /* Movies: TMDB first when a free key has been saved on this device, Wikidata otherwise or as the fallback. */
 const TMDB_KEY='shelfmark.tmdbKey';
@@ -246,9 +282,10 @@ async function searchTmdb(q){
   return (j.results||[]).slice(0,15).map(m=>({key:'tm'+m.id,type:'movie',tmdbId:m.id,title:m.title,creator:'',
     year:(m.release_date||'').slice(0,4),cover:m.poster_path?'https://image.tmdb.org/t/p/w500'+m.poster_path:'',note:(m.overview||'').slice(0,90)}));
 }
-async function tmdbDirector(id){
-  const j=await tmdbGet('/movie/'+id+'/credits');
-  return (j.crew||[]).filter(c=>c.job==='Director').map(c=>c.name).slice(0,3).join(', ');
+async function tmdbDetails(id){
+  const j=await tmdbGet('/movie/'+id,{append_to_response:'credits',language:'en-US'});
+  const crew=(j.credits&&j.credits.crew)||[];
+  return {creator:crew.filter(c=>c.job==='Director').map(c=>c.name).slice(0,3).join(', '),genres:cleanGenres((j.genres||[]).map(g=>g.name))};
 }
 async function searchMovies(q){
   if(getTmdbKey()){
@@ -392,6 +429,7 @@ function Detail({item,onUpdate,onRemove,onClose}){
               <div className="flex items-center gap-2"><TypeTag type={item.type}/>{item.year&&<span className="text-xs text-muted tnum">{item.year}</span>}</div>
               <h2 className="font-display text-[22px] font-bold leading-tight break-words">{item.title}</h2>
               {item.creator&&<p className="text-sm text-muted">{item.creator}</p>}
+              {item.genres&&item.genres.length>0&&<div className="flex flex-wrap gap-1.5 mt-1.5" aria-label="Genres">{item.genres.map(g=><span key={g} className="text-[11.5px] font-semibold rounded-full px-2.5 py-0.5 border border-line2 bg-surface3" style={{color:'#d4d4da'}}>{g}</span>)}</div>}
             </div>
             <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 shrink-0 rounded-full grid place-items-center border border-line bg-surface2"><Icon d={I.close}/></button>
           </div>
@@ -430,6 +468,12 @@ function Detail({item,onUpdate,onRemove,onClose}){
 
       <Stars value={item.rating} onChange={v=>q({rating:v})}/>
 
+      {item.status==='done'&&<div className="flex items-end gap-2">
+        <label className="block flex-1 min-w-0 text-[11px] text-muted font-bold uppercase tracking-[.06em]">Date finished (optional)
+          <input id="finished" type="date" value={item.finished||''} max={isoOf(Date.now())} onChange={e=>q({finished:e.target.value},true)} className="mt-1 tnum normal-case tracking-normal text-fg font-normal"/></label>
+        {item.finished&&<button type="button" className={btn} onClick={()=>q({finished:''},true)}>Clear</button>}
+      </div>}
+
       <label className="block text-[11px] text-muted font-bold uppercase tracking-[.09em]">Notes
         <textarea id="notes" rows={3} value={notes} placeholder="What did you think?" onChange={e=>{setNotes(e.target.value);q({notes:e.target.value},true)}} className="mt-1 normal-case tracking-normal text-fg font-normal text-base leading-snug resize-y"/></label>
 
@@ -462,7 +506,7 @@ function AddModal({onClose,onAdd}){
   const [err,setErr]=useState('');
   const [manual,setManual]=useState(false);
   const [busy,setBusy]=useState('');
-  const [form,setForm]=useState({title:'',creator:'',year:'',cover:'',total:''});
+  const [form,setForm]=useState({title:'',creator:'',year:'',cover:'',total:'',genres:''});
   const req=useRef(0);
   const [msg,setMsg]=useState('');
   const [keyTick,setKeyTick]=useState(0);
@@ -494,7 +538,7 @@ function AddModal({onClose,onAdd}){
     setBusy(c.key);
     let extra={};
     if(c.type==='movie'&&c.tmdbId){
-      try{extra={creator:await tmdbDirector(c.tmdbId)}}catch(e){}
+      try{extra=await tmdbDetails(c.tmdbId)}catch(e){}
     }
     if(c.type==='tv'&&c.tvmazeId){
       try{extra=await tvEpisodes(c.tvmazeId)}catch(e){}
@@ -505,7 +549,7 @@ function AddModal({onClose,onAdd}){
     e.preventDefault();
     const title=form.title.trim(); if(!title)return;
     const total=toNum(form.total);
-    onAdd({type,title,creator:form.creator.trim(),year:form.year.trim(),cover:form.cover.trim(),
+    onAdd({type,title,creator:form.creator.trim(),year:form.year.trim(),cover:form.cover.trim(),genres:form.genres.split(','),
       pages:type==='book'?total:0,totalEpisodes:type==='tv'?total:0},status);
   }
   const totalLabel=type==='book'?'Total pages':'Total episodes';
@@ -548,6 +592,8 @@ function AddModal({onClose,onAdd}){
               {type!=='movie'&&<label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">{totalLabel}
                 <input id="m-total" inputMode="numeric" value={form.total} onChange={e=>setForm({...form,total:e.target.value.replace(/\D/g,'')})} className="mt-1 tnum normal-case tracking-normal text-fg font-normal"/></label>}
             </div>
+            <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">Genres (optional, separate with commas)
+              <input id="m-genres" placeholder="Drama, Mystery" value={form.genres} onChange={e=>setForm({...form,genres:e.target.value})} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
             <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">Cover image link (optional)
               <input id="m-cover" type="url" inputMode="url" placeholder="https://" value={form.cover} onChange={e=>setForm({...form,cover:e.target.value})} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
             <div className="flex gap-2 pt-1">
@@ -573,6 +619,7 @@ function AddModal({onClose,onAdd}){
               <div className="font-semibold leading-snug line-clamp-2">{c.title}</div>
               <div className="text-sm text-muted truncate">{[c.creator,c.year].filter(Boolean).join(' · ')||'No details'}</div>
               {c.type==='book'&&c.pages>0&&<div className="text-xs text-muted tnum">{c.pages} pages</div>}
+              {c.genres&&c.genres.length>0&&<div className="text-xs text-muted truncate">{c.genres.join(' · ')}</div>}
               {c.note&&<div className="text-xs text-muted truncate">{c.note}</div>}
             </div>
             <span className="text-sm font-bold text-accent shrink-0">{busy===c.key?'Adding…':'Add'}</span>
@@ -581,6 +628,34 @@ function AddModal({onClose,onAdd}){
         </div>}
       </div>
     </div>
+  </div>;
+}
+
+/* ---------- genre filter menu ---------- */
+function GenreMenu({all,counts,selected,onToggle,onClear}){
+  const [open,setOpen]=useState(false);
+  const ref=useRef(null);
+  useEffect(()=>{
+    if(!open)return;
+    const onDown=e=>{if(ref.current&&!ref.current.contains(e.target))setOpen(false)};
+    const onKey=e=>{if(e.key==='Escape')setOpen(false)};
+    document.addEventListener('pointerdown',onDown);document.addEventListener('keydown',onKey);
+    return()=>{document.removeEventListener('pointerdown',onDown);document.removeEventListener('keydown',onKey)};
+  },[open]);
+  return <div className="relative sm:w-auto" ref={ref}>
+    <button type="button" id="genre-menu" aria-haspopup="true" aria-expanded={open} onClick={()=>setOpen(!open)}
+      className={btn+' w-full sm:w-auto !justify-between min-w-[150px]'} style={selected.length?{borderColor:'var(--accent)',color:'var(--accent)'}:undefined}>
+      <span>Genre{selected.length?` · ${selected.length}`:''}</span>
+      <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    {open&&<div role="group" aria-label="Genres" className="absolute right-0 top-full mt-2 w-[min(18rem,calc(100vw-32px))] max-h-[min(60vh,420px)] overflow-y-auto rounded-2xl border border-line2 bg-surface2 p-1.5 z-30" style={{boxShadow:'0 20px 50px rgba(0,0,0,.8)'}}>
+      {all.length===0&&<p className="text-sm text-muted p-3 m-0">No genres yet. Items you add from search bring their genres along.</p>}
+      {all.map(g=>{const on=selected.includes(g);return <button key={g} type="button" aria-pressed={on} onClick={()=>onToggle(g)}
+        className="w-full flex items-center gap-3 min-h-[44px] px-3 rounded-xl border-0 text-left text-sm font-semibold" style={{background:on?'var(--surface3)':'transparent',color:on?'var(--fg)':'#d4d4da'}}>
+        <span className="w-[18px] h-[18px] rounded-[5px] grid place-items-center shrink-0" style={{border:'1.5px solid '+(on?'var(--accent)':'var(--line2)'),background:on?'var(--accent)':'transparent'}}>
+          {on&&<svg viewBox="0 0 10 10" className="w-2.5 h-2.5"><path d="M2 5.2l2.1 2.1L8 3" fill="none" stroke="#000" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>}</span>
+        <span className="flex-1 truncate">{g}</span><span className="tnum text-muted font-medium">{counts[g]||0}</span></button>})}
+      {selected.length>0&&<button type="button" onClick={onClear} className="w-full min-h-[44px] mt-1 rounded-xl border-0 bg-transparent text-sm font-semibold" style={{color:'var(--accent)'}}>Clear genres</button>}
+    </div>}
   </div>;
 }
 
@@ -598,9 +673,9 @@ function LibraryPage({list,onOpen,filtered,onClear}){
 function TablePage({list,onOpen,filtered,onClear}){
   if(!list.length)return <Empty filtered={filtered} onClear={onClear}/>;
   return <div className="rounded-2xl border border-line bg-surface overflow-auto">
-    <table className="w-full text-left" style={{minWidth:640,borderCollapse:'collapse'}}>
+    <table className="w-full text-left" style={{minWidth:760,borderCollapse:'collapse'}}>
       <thead><tr className="text-[10.5px] uppercase tracking-[.09em] text-muted">
-        {['Title','Type','Status','Progress','Rating'].map(h=><th key={h} className="px-3.5 py-3 font-bold border-b border-line">{h}</th>)}</tr></thead>
+        {['Title','Type','Genre','Status','Progress','Rating'].map(h=><th key={h} className="px-3.5 py-3 font-bold border-b border-line">{h}</th>)}</tr></thead>
       <tbody>{list.map(it=>{
         const t=TYPES[it.type];
         const txt=it.type==='book'&&(it.pages||it.pagesRead)?`${it.pagesRead}${it.pages?` / ${it.pages}`:''} pages`:it.type==='tv'&&(it.totalEpisodes||it.epsWatched)?`${it.epsWatched}${it.totalEpisodes?` / ${it.totalEpisodes}`:''} episodes`:'';
@@ -609,11 +684,50 @@ function TablePage({list,onOpen,filtered,onClear}){
             <Cover item={it} className="w-[34px] aspect-[2/3] rounded-md shrink-0" fs={15}/>
             <div className="min-w-0"><div className="font-semibold">{it.title}</div><div className="text-xs text-muted">{[it.creator,it.year].filter(Boolean).join(' · ')}</div></div></div></td>
           <td className="px-3.5 py-2 font-semibold text-sm"><span className="inline-block w-2 h-2 rounded-full mr-2" style={{background:t.color}}/>{t.one}</td>
+          <td className="px-3.5 py-2" style={{minWidth:130}}>{it.genres&&it.genres.length>0?<div className="flex flex-wrap gap-1">{it.genres.map(g=><span key={g} className="text-[11px] font-semibold rounded-full px-2 py-0.5 border border-line2 bg-surface3 whitespace-nowrap" style={{color:'#d4d4da'}}>{g}</span>)}</div>:<span className="text-muted">–</span>}</td>
           <td className="px-3.5 py-2"><StatusPill status={it.status}/></td>
           <td className="px-3.5 py-2" style={{minWidth:150}}>{txt?<><Bar value={pctOf(it)}/><div className="text-xs text-muted tnum mt-1">{txt}</div></>:<span className="text-muted">–</span>}</td>
           <td className="px-3.5 py-2 tnum font-bold" style={{color:it.rating?'var(--star)':'var(--muted)'}}>{it.rating?`${it.rating} / 10`:<span className="font-normal text-sm">Not rated</span>}</td>
         </tr>})}</tbody>
     </table></div>;
+}
+function YearChart({done}){
+  const dated=done.filter(i=>i.finished);
+  const undated=done.length-dated.length;
+  const yrs=dated.map(i=>parseInt(i.finished.slice(0,4),10));
+  const maxY=yrs.length?Math.max(...yrs):0, minY=yrs.length?Math.max(Math.min(...yrs),maxY-9):0;
+  const years=[];for(let y=minY;y<=maxY&&yrs.length;y++)years.push(y);
+  const by=y=>{const r={book:0,movie:0,tv:0};dated.forEach(i=>{if(parseInt(i.finished.slice(0,4),10)===y)r[i.type]++});return r};
+  const rows=years.map(y=>({y,c:by(y)}));
+  const tot=r=>r.c.book+r.c.movie+r.c.tv;
+  const mx=Math.max(1,...rows.map(tot));
+  return <div className="rounded-2xl border border-line bg-surface p-4" style={{gridColumn:'1 / -1'}}>
+    <div className="flex items-baseline justify-between gap-2 flex-wrap">
+      <div className="text-[11px] uppercase tracking-[.09em] text-muted font-bold">Completed per year</div>
+      <div className="flex gap-3 text-[11.5px] text-muted">{Object.keys(TYPES).map(k=><span key={k} className="inline-flex items-center gap-1.5"><i className="w-2 h-2 rounded-full inline-block" style={{background:TYPES[k].color}}/>{TYPES[k].label}</span>)}</div>
+    </div>
+    {rows.length===0
+      ?<p className="text-sm text-muted mt-3 mb-0">Add a finish date to completed items to see this chart.</p>
+      :<div className="flex items-end gap-3 mt-3 overflow-x-auto pb-1" style={{height:150}}>
+        {rows.map(r=>{const t=tot(r);return <div key={r.y} className="flex flex-col items-center justify-end gap-1 h-full shrink-0" style={{width:56,flex:'0 0 56px'}}>
+          <b className="text-[12px] tnum font-semibold">{t}</b>
+          <div className="w-full flex flex-col-reverse rounded-t-md overflow-hidden" style={{height:Math.max(4,t/mx*84)}} aria-label={`${r.y}: ${t} completed`}>
+            {['book','movie','tv'].map(k=>r.c[k]>0&&<i key={k} className="block w-full" style={{flex:r.c[k],background:TYPES[k].color}}/>)}</div>
+          <span className="text-[11px] text-muted tnum">{r.y}</span></div>})}
+      </div>}
+    {undated>0&&<p className="text-xs text-muted mt-2 mb-0">{undated} completed item{undated===1?'':'s'} without a finish date {undated===1?'isn’t':'aren’t'} counted here.</p>}
+  </div>;
+}
+function GenreChart({items}){
+  const c={};items.forEach(i=>(i.genres||[]).forEach(g=>{c[g]=(c[g]||0)+1}));
+  const rows=Object.keys(c).sort((a,b)=>c[b]-c[a]||a.localeCompare(b)).slice(0,8);
+  const mx=Math.max(1,...rows.map(g=>c[g]));
+  return <div className="rounded-2xl border border-line bg-surface p-4">
+    <div className="text-[11px] uppercase tracking-[.09em] text-muted font-bold">Top genres</div>
+    {rows.length===0?<p className="text-sm text-muted mt-3 mb-0">No genres yet. Items you add from search bring their genres along.</p>
+      :rows.map(g=><div key={g} className="grid items-center gap-2.5 mt-2.5 text-sm" style={{gridTemplateColumns:'110px 1fr 28px'}}>
+        <span className="truncate">{g}</span><span className="h-2.5 rounded-full bg-line overflow-hidden"><i className="block h-full rounded-full" style={{width:(c[g]/mx*100)+'%',background:'var(--accent)'}}/></span><span className="tnum text-right">{c[g]}</span></div>)}
+  </div>;
 }
 function StatsPage({items}){
   const done=items.filter(i=>i.status==='done');
@@ -642,6 +756,8 @@ function StatsPage({items}){
         <div className="text-sm text-muted mt-3">{rated.length} rated · Books {tavg('book')} · Movies {tavg('movie')} · TV {tavg('tv')}</div></div>
     </div>
     <div className="grid gap-3" style={{gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))'}}>
+      <YearChart done={done}/>
+      <GenreChart items={items}/>
       <div className="rounded-2xl border border-line bg-surface p-4">
         <div className="text-[11px] uppercase tracking-[.09em] text-muted font-bold">How you rate</div>
         <div className="flex items-end gap-2 mt-3" style={{height:130}}>
@@ -669,6 +785,7 @@ function App(){
   const [view,setView]=useState('library');
   const [types,setTypes]=useState([]);
   const [sts,setSts]=useState([]);
+  const [genres,setGenres]=useState([]);
   const [query,setQuery]=useState('');
   const [sort,setSort]=useState('recent');
   const [adding,setAdding]=useState(false);
@@ -740,21 +857,24 @@ function App(){
 
   /* filtering: Type and Status combine (any chosen type AND any chosen status) */
   const term=query.trim().toLowerCase();
-  const textOk=i=>!term||(i.title+' '+i.creator+' '+i.notes).toLowerCase().includes(term);
+  const textOk=i=>!term||(i.title+' '+i.creator+' '+i.notes+' '+(i.genres||[]).join(' ')).toLowerCase().includes(term);
   const typeOk=i=>!types.length||types.includes(i.type);
   const stOk=i=>!sts.length||sts.includes(i.status);
-  const typeCounts=useMemo(()=>Object.fromEntries(Object.keys(TYPES).map(k=>[k,items.filter(i=>i.type===k&&stOk(i)&&textOk(i)).length])),[items,sts,term]);
-  const stCounts=useMemo(()=>Object.fromEntries(STATUSES.map(s=>[s.id,items.filter(i=>i.status===s.id&&typeOk(i)&&textOk(i)).length])),[items,types,term]);
+  const genOk=i=>!genres.length||(i.genres||[]).some(g=>genres.includes(g));
+  const typeCounts=useMemo(()=>Object.fromEntries(Object.keys(TYPES).map(k=>[k,items.filter(i=>i.type===k&&stOk(i)&&genOk(i)&&textOk(i)).length])),[items,sts,genres,term]);
+  const stCounts=useMemo(()=>Object.fromEntries(STATUSES.map(s=>[s.id,items.filter(i=>i.status===s.id&&typeOk(i)&&genOk(i)&&textOk(i)).length])),[items,types,genres,term]);
+  const genreCounts=useMemo(()=>{const c={};items.filter(i=>typeOk(i)&&stOk(i)&&textOk(i)).forEach(i=>(i.genres||[]).forEach(g=>{c[g]=(c[g]||0)+1}));return c},[items,types,sts,term]);
+  const allGenres=useMemo(()=>{const c={};items.forEach(i=>(i.genres||[]).forEach(g=>{c[g]=(c[g]||0)+1}));return Object.keys(c).sort((a,b)=>c[b]-c[a]||a.localeCompare(b))},[items]);
   const shown=useMemo(()=>{
     const cmp={
       recent:(a,b)=>b.updated-a.updated,
       rating:(a,b)=>(b.rating-a.rating)||(b.updated-a.updated),
       title:(a,b)=>a.title.localeCompare(b.title,undefined,{sensitivity:'base'})
     }[sort];
-    return items.filter(i=>typeOk(i)&&stOk(i)&&textOk(i)).sort(cmp);
-  },[items,types,sts,term,sort]);
-  const filtered=types.length>0||sts.length>0||term.length>0;
-  const clearAll=()=>{setTypes([]);setSts([]);setQuery('')};
+    return items.filter(i=>typeOk(i)&&stOk(i)&&genOk(i)&&textOk(i)).sort(cmp);
+  },[items,types,sts,genres,term,sort]);
+  const filtered=types.length>0||sts.length>0||genres.length>0||term.length>0;
+  const clearAll=()=>{setTypes([]);setSts([]);setGenres([]);setQuery('')};
 
   const stats=useMemo(()=>{
     const done=items.filter(i=>i.status==='done');
@@ -820,6 +940,7 @@ function App(){
             <input id="library-search" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search your library" style={{paddingLeft:'42px',paddingRight:'44px'}}/>
             {query&&<button type="button" aria-label="Clear search" onClick={()=>{setQuery('');const el=document.getElementById('library-search');if(el)el.focus()}} className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-0 grid place-items-center text-base leading-none" style={{background:'var(--surface3)'}}>×</button>}
           </div>
+          <GenreMenu all={allGenres} counts={genreCounts} selected={genres} onToggle={g=>setGenres(toggle(genres,g))} onClear={()=>setGenres([])}/>
           <select id="sort" aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)} className="sm:w-56">
             <option value="recent">Recently updated</option>
             <option value="rating">Highest rated</option>
@@ -830,6 +951,7 @@ function App(){
           {filtered?<>Showing {shown.length} of {items.length}
             {types.map(k=><button key={k} type="button" className="chip" style={{'--c':TYPES[k].color}} aria-label={`Remove ${TYPES[k].label}`} onClick={()=>setTypes(types.filter(x=>x!==k))}>{TYPES[k].label}<u>×</u></button>)}
             {sts.map(k=><button key={k} type="button" className="chip" style={{'--c':STATUS_BY_ID[k].color}} aria-label={`Remove ${STATUS_BY_ID[k].short}`} onClick={()=>setSts(sts.filter(x=>x!==k))}>{STATUS_BY_ID[k].short}<u>×</u></button>)}
+            {genres.map(g=><button key={g} type="button" className="chip" aria-label={`Remove ${g}`} onClick={()=>setGenres(genres.filter(x=>x!==g))}>{g}<u>×</u></button>)}
             {term&&<span className="chip" style={{paddingRight:12}}>“{query.trim()}”</span>}
             <button type="button" onClick={clearAll} className="bg-transparent border-0 text-accent font-semibold p-1">Clear filters</button></>
           :<>Showing all {items.length} item{items.length===1?'':'s'}</>}
