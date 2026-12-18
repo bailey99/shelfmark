@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><style>body{margin:0}</style>
 <title>Shelfmark</title>
-<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. Search Open Library, iTunes and TVMaze or add titles by hand, set a status, rate out of 10 stars, track pages and episodes, and keep notes. Includes a summary dashboard, filters, sorting and JSON backup and restore. Similar to Goodreads, Letterboxd and TV Time in one app.">
+<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. Search Open Library, Wikidata and TVMaze or add titles by hand, set a status, rate out of 10 stars, track pages and episodes, and keep notes. Includes a summary dashboard, filters, sorting and JSON backup and restore. Similar to Goodreads, Letterboxd and TV Time in one app.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -137,11 +137,7 @@ const SEARCH={
     return (j.docs||[]).map(d=>({key:d.key,type:'book',title:d.title,creator:(d.author_name||[]).slice(0,2).join(', '),
       year:d.first_publish_year||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',pages:d.number_of_pages_median||0}));
   },
-  async movie(q){
-    const j=await getJSON('https://itunes.apple.com/search?media=movie&entity=movie&limit=15&term='+encodeURIComponent(q));
-    return (j.results||[]).map(d=>({key:'m'+d.trackId,type:'movie',title:d.trackName,creator:d.artistName||'',
-      year:(d.releaseDate||'').slice(0,4),cover:(d.artworkUrl100||'').replace('100x100','600x600')}));
-  },
+  async movie(q){return searchFilms(q)},
   async tv(q){
     const j=await getJSON('https://api.tvmaze.com/search/shows?q='+encodeURIComponent(q));
     return j.slice(0,15).map(x=>x.show).map(s=>({key:'t'+s.id,type:'tv',tvmazeId:s.id,title:s.name,
@@ -149,6 +145,47 @@ const SEARCH={
       year:(s.premiered||'').slice(0,4),cover:(s.image&&(s.image.medium||s.image.original))||''}));
   }
 };
+/* Movies: Wikidata (no key). Step 1 finds candidate items by name, step 2 keeps only films and
+   reads director, release year and poster, step 3 asks Wikipedia for each film's poster image. */
+async function searchFilms(q){
+  const s=await getJSON('https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&language=en&uselang=en&type=item&limit=50&search='+encodeURIComponent(q));
+  const ids=(s.search||[]).map(x=>x.id).filter(id=>/^Q\d+$/.test(id));
+  if(!ids.length)return [];
+  const sparql='SELECT ?item ?itemLabel ?date ?poster ?wp (GROUP_CONCAT(DISTINCT ?dn;separator=", ") AS ?dirs) WHERE {'
+    +' VALUES ?item { '+ids.map(i=>'wd:'+i).join(' ')+' }'
+    +' ?item wdt:P31/wdt:P279* wd:Q11424 .'
+    +' OPTIONAL { ?item wdt:P577 ?date . }'
+    +' OPTIONAL { ?item wdt:P3383 ?poster . }'
+    +' OPTIONAL { ?item wdt:P57 ?d . ?d rdfs:label ?dn . FILTER(LANG(?dn)="en") }'
+    +' OPTIONAL { ?a schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?wp . }'
+    +' SERVICE wikibase:label { bd:serviceParam wikibase:language "en" . }'
+    +' } GROUP BY ?item ?itemLabel ?date ?poster ?wp';
+  const r=await getJSON('https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(sparql));
+  const films=new Map();
+  (r.results&&r.results.bindings||[]).forEach(b=>{
+    const id=b.item.value.split('/').pop();
+    const label=b.itemLabel&&b.itemLabel.value;
+    if(!label||/^Q\d+$/.test(label))return;
+    const y=b.date?parseInt(b.date.value.slice(0,4),10):0;
+    const f=films.get(id)||{id,title:label,year:0,poster:'',wp:'',dirs:''};
+    if(y>0&&(!f.year||y<f.year))f.year=y;
+    if(!f.poster&&b.poster)f.poster=b.poster.value.replace(/^http:/,'https:')+'?width=600';
+    if(!f.wp&&b.wp)f.wp=b.wp.value;
+    if(!f.dirs&&b.dirs)f.dirs=b.dirs.value;
+    films.set(id,f);
+  });
+  const list=ids.map(id=>films.get(id)).filter(Boolean).slice(0,15);
+  const titles=[...new Set(list.map(f=>f.wp).filter(Boolean))];
+  const thumbs={};
+  if(titles.length){
+    try{
+      const w=await getJSON('https://en.wikipedia.org/w/api.php?action=query&prop=pageimages&piprop=thumbnail&pithumbsize=600&redirects=1&format=json&origin=*&titles='+encodeURIComponent(titles.join('|')));
+      const pages=(w.query&&w.query.pages)||{};
+      Object.values(pages).forEach(p=>{if(p.thumbnail&&p.title)thumbs[p.title]=p.thumbnail.source});
+    }catch(e){}
+  }
+  return list.map(f=>({key:'w'+f.id,type:'movie',title:f.title,creator:f.dirs,year:f.year||'',cover:thumbs[f.wp]||f.poster||''}));
+}
 async function tvEpisodes(id){
   const eps=await getJSON(`https://api.tvmaze.com/shows/${id}/episodes`);
   const counts=[];
@@ -156,7 +193,7 @@ async function tvEpisodes(id){
   const seasonCounts=Array.from(counts,v=>v||0);
   return {seasonCounts,totalEpisodes:seasonCounts.reduce((a,b)=>a+b,0)};
 }
-const SOURCE_NAME={book:'Open Library',movie:'iTunes',tv:'TVMaze'};
+const SOURCE_NAME={book:'Open Library',movie:'Wikidata',tv:'TVMaze'};
 
 /* ---------- small pieces ---------- */
 function Icon({d,className='w-5 h-5',fill='none'}){
