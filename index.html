@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><style>body{margin:0}</style>
 <title>Shelfmark</title>
-<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. A sidebar holds Library, Table and Stats pages plus combinable type and status filters. The library is a dense poster wall; tap a poster to rate, track progress and add notes. Search Open Library, Wikidata and TVMaze or add titles by hand. Saves in the browser with JSON backup and restore.">
+<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. A sidebar holds Library, Table and Stats pages plus combinable type and status filters. The library is a dense poster wall; tap a poster to rate, track progress and add notes. Search Open Library, TMDB (optional key), Wikidata and TVMaze or add titles by hand. Saves in the browser with JSON backup and restore.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -156,7 +156,7 @@ const SEARCH={
     return (j.docs||[]).map(d=>({key:d.key,type:'book',title:d.title,creator:(d.author_name||[]).slice(0,2).join(', '),
       year:d.first_publish_year||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',pages:d.number_of_pages_median||0}));
   },
-  async movie(q){return searchFilms(q)},
+  async movie(q){return searchMovies(q)},
   async tv(q){
     const j=await getJSON('https://api.tvmaze.com/search/shows?q='+encodeURIComponent(q));
     return j.slice(0,15).map(x=>x.show).map(s=>({key:'t'+s.id,type:'tv',tvmazeId:s.id,title:s.name,
@@ -205,6 +205,43 @@ async function searchFilms(q){
   }
   return list.map(f=>({key:'w'+f.id,type:'movie',title:f.title,creator:f.dirs,year:f.year||'',cover:thumbs[f.wp]||f.poster||''}));
 }
+/* Movies: TMDB first when a free key has been saved on this device, Wikidata otherwise or as the fallback. */
+const TMDB_KEY='shelfmark.tmdbKey';
+const getTmdbKey=()=>{try{return (localStorage.getItem(TMDB_KEY)||'').trim()}catch(e){return ''}};
+const setTmdbKey=v=>{try{v?localStorage.setItem(TMDB_KEY,v.trim()):localStorage.removeItem(TMDB_KEY)}catch(e){}};
+async function tmdbGet(path,params){
+  const key=getTmdbKey();
+  const bearer=key.length>40; /* v4 read access tokens are long, v3 API keys are 32 characters */
+  const url=new URL('https://api.themoviedb.org/3'+path);
+  Object.entries(params||{}).forEach(([k,v])=>url.searchParams.set(k,v));
+  if(!bearer)url.searchParams.set('api_key',key);
+  const r=await fetch(url.toString(),bearer?{headers:{Authorization:'Bearer '+key,accept:'application/json'}}:undefined);
+  if(!r.ok){const e=new Error('tmdb '+r.status);e.status=r.status;throw e}
+  return r.json();
+}
+async function searchTmdb(q){
+  const j=await tmdbGet('/search/movie',{query:q,include_adult:'false',language:'en-US',page:'1'});
+  return (j.results||[]).slice(0,15).map(m=>({key:'tm'+m.id,type:'movie',tmdbId:m.id,title:m.title,creator:'',
+    year:(m.release_date||'').slice(0,4),cover:m.poster_path?'https://image.tmdb.org/t/p/w500'+m.poster_path:'',note:(m.overview||'').slice(0,90)}));
+}
+async function tmdbDirector(id){
+  const j=await tmdbGet('/movie/'+id+'/credits');
+  return (j.crew||[]).filter(c=>c.job==='Director').map(c=>c.name).slice(0,3).join(', ');
+}
+async function searchMovies(q){
+  if(getTmdbKey()){
+    try{
+      const r=await searchTmdb(q);
+      if(r.length){r.source='tmdb';return r}
+      const w=await searchFilms(q);w.source='wikidata';w.msg='TMDB had no match, so these come from Wikidata.';return w;
+    }catch(e){
+      const w=await searchFilms(q);w.source='wikidata';
+      w.msg=(e.status===401||e.status===403)?'TMDB rejected your key, so these come from Wikidata.':'TMDB couldn’t be reached, so these come from Wikidata.';
+      return w;
+    }
+  }
+  const w=await searchFilms(q);w.source='wikidata';return w;
+}
 async function tvEpisodes(id){
   const eps=await getJSON(`https://api.tvmaze.com/shows/${id}/episodes`);
   const counts=[];
@@ -213,6 +250,23 @@ async function tvEpisodes(id){
   return {seasonCounts,totalEpisodes:seasonCounts.reduce((a,b)=>a+b,0)};
 }
 const SOURCE_NAME={book:'Open Library',movie:'Wikidata',tv:'TVMaze'};
+const srcName=t=>t==='movie'?(getTmdbKey()?'TMDB':'Wikidata'):SOURCE_NAME[t];
+
+function TmdbBox({onChange}){
+  const [open,setOpen]=useState(false);
+  const [val,setVal]=useState('');
+  const row='flex items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-3.5 py-2.5 text-sm';
+  if(getTmdbKey())return <div className={row}><span className="text-muted">Movie search uses <b className="text-fg">TMDB</b>, with Wikidata as backup.</span>
+    <button type="button" className="text-accent font-semibold bg-transparent border-0 p-2 shrink-0" onClick={()=>{setTmdbKey('');onChange()}}>Remove key</button></div>;
+  if(!open)return <div className={row}><span className="text-muted">Missing posters? Add a free TMDB key for better movie results.</span>
+    <button type="button" className="text-accent font-semibold bg-transparent border-0 p-2 shrink-0" onClick={()=>setOpen(true)}>Add key</button></div>;
+  return <form className="rounded-2xl border border-line bg-bg p-3.5 flex flex-col gap-2.5" onSubmit={e=>{e.preventDefault();if(val.trim()){setTmdbKey(val);setVal('');setOpen(false);onChange()}}}>
+    <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">TMDB API key or read access token
+      <input id="tmdb-key" value={val} onChange={e=>setVal(e.target.value)} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+    <p className="text-xs text-muted m-0">Free at themoviedb.org: make an account, then open Settings and API. The key stays in this browser only and is not included in backups.</p>
+    <div className="flex gap-2"><button type="button" className={btn} onClick={()=>setOpen(false)}>Cancel</button><button type="submit" className={btnPrimary+' flex-1'}>Save key</button></div>
+  </form>;
+}
 
 /* ---------- small pieces ---------- */
 function Icon({d,className='w-5 h-5'}){
@@ -386,6 +440,8 @@ function AddModal({onClose,onAdd}){
   const [busy,setBusy]=useState('');
   const [form,setForm]=useState({title:'',creator:'',year:'',cover:'',total:''});
   const req=useRef(0);
+  const [msg,setMsg]=useState('');
+  const [keyTick,setKeyTick]=useState(0);
 
   useEffect(()=>{
     const onKey=e=>{if(e.key==='Escape')onClose()};
@@ -396,7 +452,7 @@ function AddModal({onClose,onAdd}){
 
   useEffect(()=>{
     const id=++req.current;
-    setResults([]);setErr('');
+    setResults([]);setErr('');setMsg('');
     const term=q.trim();
     if(manual||term.length<2){setLoading(false);return;}
     setLoading(true);
@@ -404,15 +460,18 @@ function AddModal({onClose,onAdd}){
       try{
         const r=await SEARCH[type](term);
         if(id!==req.current)return;
-        setResults(r);setLoading(false);setErr(r.length?'':'empty');
+        setResults(r);setMsg(r.msg||'');setLoading(false);setErr(r.length?'':'empty');
       }catch(e){ if(id===req.current){setLoading(false);setErr('fail');} }
     },350);
     return()=>clearTimeout(t);
-  },[q,type,manual]);
+  },[q,type,manual,keyTick]);
 
   async function pick(c){
     setBusy(c.key);
     let extra={};
+    if(c.type==='movie'&&c.tmdbId){
+      try{extra={creator:await tmdbDirector(c.tmdbId)}}catch(e){}
+    }
     if(c.type==='tv'&&c.tvmazeId){
       try{extra=await tvEpisodes(c.tvmazeId)}catch(e){}
     }
@@ -473,11 +532,13 @@ function AddModal({onClose,onAdd}){
             </div>
           </form>
         :<div className="flex flex-col gap-2 pb-2">
-          {loading&&<p className="text-sm text-muted py-6 text-center">Searching {SOURCE_NAME[type]}…</p>}
-          {!loading&&q.trim().length<2&&<p className="text-sm text-muted py-6 text-center">Type a title to search {SOURCE_NAME[type]}. Details and cover fill in when you tap a result.</p>}
+          {type==='movie'&&<TmdbBox onChange={()=>setKeyTick(t=>t+1)}/>}
+          {msg&&<p className="text-xs text-muted px-1 m-0">{msg}</p>}
+          {loading&&<p className="text-sm text-muted py-6 text-center">Searching {srcName(type)}…</p>}
+          {!loading&&q.trim().length<2&&<p className="text-sm text-muted py-6 text-center">Type a title to search {srcName(type)}. Details and cover fill in when you tap a result.</p>}
           {err==='fail'&&<div className="rounded-2xl border border-line bg-bg p-4 text-sm">
             <p className="font-semibold">Search didn’t go through</p>
-            <p className="text-muted mt-1">{SOURCE_NAME[type]} couldn’t be reached. Check your connection, or add it by hand.</p></div>}
+            <p className="text-muted mt-1">{srcName(type)} couldn’t be reached. Check your connection, or add it by hand.</p></div>}
           {err==='empty'&&<div className="rounded-2xl border border-line bg-bg p-4 text-sm">
             <p className="font-semibold">No matches for “{q.trim()}”</p>
             <p className="text-muted mt-1">Try fewer words, or add it by hand.</p></div>}
@@ -488,6 +549,7 @@ function AddModal({onClose,onAdd}){
               <div className="font-semibold leading-snug line-clamp-2">{c.title}</div>
               <div className="text-sm text-muted truncate">{[c.creator,c.year].filter(Boolean).join(' · ')||'No details'}</div>
               {c.type==='book'&&c.pages>0&&<div className="text-xs text-muted tnum">{c.pages} pages</div>}
+              {c.note&&<div className="text-xs text-muted truncate">{c.note}</div>}
             </div>
             <span className="text-sm font-bold text-accent shrink-0">{busy===c.key?'Adding…':'Add'}</span>
           </button>)}
