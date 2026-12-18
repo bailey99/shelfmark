@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><style>body{margin:0}</style>
+<title>Shelfmark</title>
+<meta name="claude:search" content="Shelfmark is a dark, touch-friendly media tracker for books, movies and TV shows. Search Open Library, iTunes and TVMaze or add titles by hand, set a status, rate out of 10 stars, track pages and episodes, and keep notes. Includes a summary dashboard, filters, sorting and JSON backup and restore. Similar to Goodreads, Letterboxd and TV Time in one app.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: one centered column; summary tiles, filter bar, then a responsive card grid. Dark by design. */
+:root{
+  --bg:#0d1016; --surface:#141922; --surface2:#1c2330; --line:#283142; --line2:#3b4761;
+  --fg:#e9edf4; --muted:#93a0b5; --accent:#4fd1c5; --ink:#06201d; --star:#ffc247;
+  --good:#6fcf97; --bad:#f08a8a;
+  color-scheme:dark;
+}
+body{background:var(--bg);color:var(--fg);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.45;margin:0;-webkit-text-size-adjust:100%}
+.gutter{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.font-display{font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+button,select,input,textarea{font-family:inherit;color:inherit}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
+input,textarea,select{font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:44px;width:100%}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tab-scroll{overflow-x:auto;scrollbar-width:none}
+.tab-scroll::-webkit-scrollbar{display:none}
+.tnum{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){.pop{animation:pop .18s ease-out}@keyframes pop{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}}
+</style>
+
+<div id="root"><p style="padding:24px;color:#93a0b5">Loading your library…</p></div>
+
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+<script>
+tailwind.config={theme:{extend:{colors:{bg:'var(--bg)',surface:'var(--surface)',surface2:'var(--surface2)',line:'var(--line)',line2:'var(--line2)',fg:'var(--fg)',muted:'var(--muted)',accent:'var(--accent)',ink:'var(--ink)'}}}};
+</script>
+<script type="text/babel" data-presets="react">
+const {useState,useEffect,useMemo,useRef,useCallback}=React;
+
+const KEY='shelfmark.library.v1';
+const TYPES={
+  book:{label:'Books',one:'Book',color:'#e7b26a'},
+  movie:{label:'Movies',one:'Movie',color:'#f08a9b'},
+  tv:{label:'TV Shows',one:'TV Show',color:'#7cc0f5'}
+};
+const STATUSES=[
+  {id:'saved',label:'Saved for future',short:'Saved',color:'#9aa7bd'},
+  {id:'progress',label:'In progress',short:'In progress',color:'#4fd1c5'},
+  {id:'done',label:'Completed',short:'Completed',color:'#6fcf97'},
+  {id:'dropped',label:'Dropped',short:'Dropped',color:'#f08a8a'}
+];
+const STATUS_BY_ID=Object.fromEntries(STATUSES.map(s=>[s.id,s]));
+
+const btn='inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px] text-sm font-medium border border-line bg-surface2 text-fg active:scale-[.98] transition select-none';
+const btnPrimary='inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px] text-sm font-semibold border border-transparent bg-accent text-ink active:scale-[.98] transition select-none';
+
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const toNum=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:0};
+
+/* ---------- data helpers ---------- */
+function blank(c,status){
+  const now=Date.now();
+  const it={id:uid(),type:c.type,title:c.title,creator:c.creator||'',year:c.year?String(c.year):'',cover:c.cover||'',
+    status,rating:0,notes:'',added:now,updated:now,
+    pages:c.pages||0,pagesRead:0,totalEpisodes:c.totalEpisodes||0,epsWatched:0,season:1,seasonCounts:c.seasonCounts||null};
+  if(status==='done'){ if(it.pages)it.pagesRead=it.pages; if(it.totalEpisodes)it.epsWatched=it.totalEpisodes; }
+  return it;
+}
+function normalize(raw){
+  if(!raw||typeof raw!=='object'||!TYPES[raw.type]||!String(raw.title||'').trim())return null;
+  const now=Date.now();
+  return {
+    id:String(raw.id||uid()),type:raw.type,title:String(raw.title).trim(),creator:String(raw.creator||''),
+    year:raw.year?String(raw.year):'',cover:typeof raw.cover==='string'?raw.cover:'',
+    status:STATUS_BY_ID[raw.status]?raw.status:'saved',
+    rating:clamp(parseInt(raw.rating,10)||0,0,10),notes:String(raw.notes||''),
+    added:Number(raw.added)||now,updated:Number(raw.updated)||now,
+    pages:toNum(raw.pages),pagesRead:toNum(raw.pagesRead),
+    totalEpisodes:toNum(raw.totalEpisodes),epsWatched:toNum(raw.epsWatched),season:toNum(raw.season)||1,
+    seasonCounts:Array.isArray(raw.seasonCounts)?raw.seasonCounts.map(toNum):null
+  };
+}
+function loadLibrary(){
+  try{
+    const s=localStorage.getItem(KEY); if(!s)return [];
+    const arr=JSON.parse(s); return Array.isArray(arr)?arr.map(normalize).filter(Boolean):[];
+  }catch(e){return []}
+}
+/* Auto-complete and auto-start based on progress numbers. */
+function autoStatus(n){
+  if(n.status==='dropped')return n;
+  if(n.type==='book'&&n.pages>0&&n.pagesRead>=n.pages){return {...n,pagesRead:n.pages,status:'done'}}
+  if(n.type==='tv'&&n.totalEpisodes>0&&n.epsWatched>=n.totalEpisodes){return {...n,epsWatched:n.totalEpisodes,status:'done'}}
+  const started=(n.type==='book'&&n.pagesRead>0)||(n.type==='tv'&&n.epsWatched>0);
+  if(n.status==='saved'&&started)return {...n,status:'progress'};
+  return n;
+}
+function applyPatch(cur,patch,quiet){
+  let n={...cur,...patch};
+  if(!quiet)n.updated=Date.now();
+  if('status' in patch&&patch.status==='done'){
+    if(n.type==='book'&&n.pages)n.pagesRead=n.pages;
+    if(n.type==='tv'&&n.totalEpisodes)n.epsWatched=n.totalEpisodes;
+  }else if(['pagesRead','pages','epsWatched','totalEpisodes'].some(k=>k in patch)){
+    n=autoStatus(n);
+  }
+  return n;
+}
+function tvPos(it){
+  const c=it.seasonCounts;
+  if(!c||!c.length||!it.epsWatched)return null;
+  let left=it.epsWatched;
+  for(let s=0;s<c.length;s++){ if(left<=c[s])return {s:s+1,e:left,of:c[s]}; left-=c[s]; }
+  const last=c[c.length-1]; return {s:c.length,e:last,of:last};
+}
+function makeSamples(){
+  const mk=(c,status,extra)=>{const it=blank(c,status);return {...it,...extra}};
+  const t=Date.now(), day=86400000;
+  return [
+    mk({type:'book',title:'Dune',creator:'Frank Herbert',year:1965,pages:688},'progress',{pagesRead:240,updated:t-day*1}),
+    mk({type:'book',title:'The Hobbit',creator:'J.R.R. Tolkien',year:1937,pages:310},'done',{rating:9,notes:'Reread it this winter. Bilbo’s riddle scene still holds up.',updated:t-day*6}),
+    mk({type:'movie',title:'Inception',creator:'Christopher Nolan',year:2010},'done',{rating:9,updated:t-day*3}),
+    mk({type:'movie',title:'Parasite',creator:'Bong Joon-ho',year:2019},'saved',{updated:t-day*2}),
+    mk({type:'tv',title:'Breaking Bad',creator:'AMC',year:2008,totalEpisodes:62,seasonCounts:[7,13,13,13,16]},'progress',{epsWatched:20,season:2,updated:t-day*0.5}),
+    mk({type:'tv',title:'Severance',creator:'Apple TV+',year:2022,totalEpisodes:19,seasonCounts:[9,10]},'dropped',{epsWatched:4,rating:6,notes:'Great look, lost me in episode 4. Might come back.',updated:t-day*10})
+  ];
+}
+
+/* ---------- search ---------- */
+async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error('http '+r.status);return r.json();}
+const SEARCH={
+  async book(q){
+    const j=await getJSON('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,first_publish_year,cover_i,number_of_pages_median&q='+encodeURIComponent(q));
+    return (j.docs||[]).map(d=>({key:d.key,type:'book',title:d.title,creator:(d.author_name||[]).slice(0,2).join(', '),
+      year:d.first_publish_year||'',cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:'',pages:d.number_of_pages_median||0}));
+  },
+  async movie(q){
+    const j=await getJSON('https://itunes.apple.com/search?media=movie&entity=movie&limit=15&term='+encodeURIComponent(q));
+    return (j.results||[]).map(d=>({key:'m'+d.trackId,type:'movie',title:d.trackName,creator:d.artistName||'',
+      year:(d.releaseDate||'').slice(0,4),cover:(d.artworkUrl100||'').replace('100x100','600x600')}));
+  },
+  async tv(q){
+    const j=await getJSON('https://api.tvmaze.com/search/shows?q='+encodeURIComponent(q));
+    return j.slice(0,15).map(x=>x.show).map(s=>({key:'t'+s.id,type:'tv',tvmazeId:s.id,title:s.name,
+      creator:(s.network&&s.network.name)||(s.webChannel&&s.webChannel.name)||'',
+      year:(s.premiered||'').slice(0,4),cover:(s.image&&(s.image.medium||s.image.original))||''}));
+  }
+};
+async function tvEpisodes(id){
+  const eps=await getJSON(`https://api.tvmaze.com/shows/${id}/episodes`);
+  const counts=[];
+  eps.filter(e=>!e.type||e.type==='regular').forEach(e=>{const s=e.season||1;counts[s-1]=(counts[s-1]||0)+1;});
+  const seasonCounts=Array.from(counts,v=>v||0);
+  return {seasonCounts,totalEpisodes:seasonCounts.reduce((a,b)=>a+b,0)};
+}
+const SOURCE_NAME={book:'Open Library',movie:'iTunes',tv:'TVMaze'};
+
+/* ---------- small pieces ---------- */
+function Icon({d,className='w-5 h-5',fill='none'}){
+  return <svg viewBox="0 0 24 24" className={className} fill={fill} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>;
+}
+const I={
+  plus:'M12 5v14M5 12h14',
+  down:'M12 4v11m0 0l-4-4m4 4l4-4M5 20h14',
+  up:'M12 16V5m0 0L8 9m4-4l4 4M5 20h14',
+  close:'M6 6l12 12M18 6L6 18',
+  chev:'M6 9l6 6 6-6',
+  search:'M11 18a7 7 0 100-14 7 7 0 000 14zm9 3l-4.5-4.5',
+  note:'M5 4h14v16H5zM9 9h6M9 13h6'
+};
+function hueOf(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360;return h}
+function Cover({item,className=''}){
+  const [bad,setBad]=useState(false);
+  useEffect(()=>setBad(false),[item.cover]);
+  if(item.cover&&!bad){
+    return <img src={item.cover} alt="" loading="lazy" referrerPolicy="no-referrer" onError={()=>setBad(true)} className={'object-cover bg-surface2 '+className}/>;
+  }
+  const h=hueOf(item.title||'?');
+  return <div className={'grid place-items-center '+className} style={{background:`linear-gradient(150deg,hsl(${h} 32% 26%),hsl(${(h+45)%360} 36% 13%))`}} aria-hidden="true">
+    <span className="font-display text-3xl font-semibold" style={{color:'rgba(255,255,255,.65)'}}>{(item.title||'?').trim().charAt(0).toUpperCase()}</span>
+  </div>;
+}
+function TypeTag({type}){
+  const t=TYPES[type];
+  return <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.08em]" style={{color:t.color}}>
+    <span className="w-1.5 h-1.5 rounded-full" style={{background:t.color}}/>{t.one}</span>;
+}
+function Stars({value,onChange}){
+  return <div>
+    <div className="flex items-center justify-between mb-0.5">
+      <span className="text-xs uppercase tracking-[.08em] text-muted font-semibold">Rating</span>
+      <span className="tnum text-sm font-semibold rounded-full px-2.5 py-0.5 border" style={value?{color:'var(--star)',borderColor:'rgba(255,194,71,.45)',background:'rgba(255,194,71,.1)'}:{color:'var(--muted)',borderColor:'var(--line)'}}>
+        {value?`${value}/10`:'Not rated'}</span>
+    </div>
+    <div className="flex" role="radiogroup" aria-label="Rating out of 10">
+      {[1,2,3,4,5,6,7,8,9,10].map(n=>
+        <button key={n} type="button" role="radio" aria-checked={value===n} aria-label={`${n} out of 10`}
+          onClick={()=>onChange(value===n?0:n)} className="flex-1 min-w-0 h-11 grid place-items-center bg-transparent border-0 p-0">
+          <svg viewBox="0 0 24 24" className="w-[min(100%,26px)] h-auto" fill={n<=value?'var(--star)':'none'} stroke={n<=value?'var(--star)':'var(--line2)'} strokeWidth="1.7" strokeLinejoin="round">
+            <path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z"/></svg>
+        </button>)}
+    </div>
+  </div>;
+}
+function Bar({value,max,color='var(--accent)'}){
+  const pct=max>0?clamp(value/max*100,0,100):0;
+  return <div className="h-2 rounded-full overflow-hidden" style={{background:'var(--surface2)'}} role="progressbar" aria-valuenow={value} aria-valuemax={max||undefined}>
+    <div className="h-full rounded-full transition-all" style={{width:pct+'%',background:color}}/></div>;
+}
+function NumField({label,value,onChange}){
+  return <label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">{label}
+    <input type="number" inputMode="numeric" min="0" value={value||''} placeholder="0" onChange={e=>onChange(toNum(e.target.value))} className="mt-1 tnum normal-case tracking-normal text-fg font-normal"/></label>;
+}
+
+/* ---------- card ---------- */
+function Card({item,onUpdate,onRemove}){
+  const [open,setOpen]=useState(false);
+  const [confirm,setConfirm]=useState(false);
+  const [notes,setNotes]=useState(item.notes);
+  const st=STATUS_BY_ID[item.status];
+  const inProgress=item.status==='progress';
+  const pos=item.type==='tv'?tvPos(item):null;
+  const hasCounts=item.type==='tv'&&item.seasonCounts&&item.seasonCounts.length>0;
+  const q=(patch,quiet)=>onUpdate(item.id,patch,quiet);
+  const showBook=item.type==='book'&&(item.pages>0||item.pagesRead>0);
+  const showTv=item.type==='tv'&&(item.totalEpisodes>0||item.epsWatched>0||inProgress);
+
+  return <article className="pop rounded-2xl border border-line bg-surface p-3.5 flex flex-col gap-3.5 min-w-0">
+    <div className="flex gap-3.5 min-w-0">
+      <Cover item={item} className="w-[84px] h-[124px] rounded-xl shrink-0"/>
+      <div className="min-w-0 flex-1 flex flex-col">
+        <div className="flex items-center gap-2 flex-wrap"><TypeTag type={item.type}/>{item.year&&<span className="text-xs text-muted tnum">{item.year}</span>}</div>
+        <h3 className="font-display text-[17px] leading-snug font-semibold mt-1 line-clamp-3 break-words">{item.title}</h3>
+        {item.creator&&<p className="text-sm text-muted mt-0.5 line-clamp-2">{item.creator}</p>}
+        <div className="mt-auto pt-2"><span className="inline-flex items-center gap-1.5 text-xs font-semibold rounded-full px-2.5 py-1" style={{color:st.color,background:st.color+'1f'}}>
+          <span className="w-1.5 h-1.5 rounded-full" style={{background:st.color}}/>{st.label}</span></div>
+      </div>
+    </div>
+
+    <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Status">
+      {STATUSES.map(s=>{const on=item.status===s.id;return <button key={s.id} type="button" aria-pressed={on}
+        onClick={()=>q({status:s.id})} className="min-h-[44px] rounded-xl text-[13px] font-semibold border transition"
+        style={on?{color:s.color,borderColor:s.color,background:s.color+'22'}:{color:'var(--muted)',borderColor:'var(--line)',background:'transparent'}}>{s.short}</button>})}
+    </div>
+
+    {showBook&&<div>
+      <div className="flex items-baseline justify-between text-sm mb-1.5"><span className="text-muted">Pages read</span>
+        <span className="tnum font-semibold">{item.pagesRead}{item.pages>0?` / ${item.pages}`:''}</span></div>
+      {item.pages>0&&<Bar value={item.pagesRead} max={item.pages}/>}
+      {inProgress&&<div className="grid grid-cols-3 gap-2 mt-2.5">
+        {[1,10,25].map(n=><button key={n} type="button" className={n===1?btnPrimary:btn} onClick={()=>q({pagesRead:item.pagesRead+n})}>+{n} {n===1?'page':'pages'}</button>)}
+      </div>}
+    </div>}
+
+    {showTv&&<div>
+      <div className="flex items-baseline justify-between text-sm mb-1.5 gap-2">
+        <span className="text-muted min-w-0 truncate">{pos?`Season ${pos.s} · Ep ${pos.e} of ${pos.of}`:hasCounts?'Not started':`Season ${item.season}`}</span>
+        <span className="tnum font-semibold shrink-0">{item.epsWatched}{item.totalEpisodes>0?` / ${item.totalEpisodes}`:''} eps</span></div>
+      {item.totalEpisodes>0&&<Bar value={item.epsWatched} max={item.totalEpisodes}/>}
+      {inProgress&&<div className="flex gap-2 mt-2.5">
+        {!hasCounts&&<div className="flex items-center rounded-xl border border-line overflow-hidden shrink-0">
+          <button type="button" aria-label="Previous season" className="w-11 min-h-[44px] bg-transparent border-0 text-lg" onClick={()=>q({season:Math.max(1,item.season-1)},true)}>−</button>
+          <span className="tnum text-sm font-semibold px-1 min-w-[3.5rem] text-center">S{item.season}</span>
+          <button type="button" aria-label="Next season" className="w-11 min-h-[44px] bg-transparent border-0 text-lg" onClick={()=>q({season:item.season+1},true)}>+</button></div>}
+        <button type="button" className={btnPrimary+' flex-1'} onClick={()=>q({epsWatched:item.epsWatched+1})}>+1 episode</button>
+        {item.epsWatched>0&&<button type="button" aria-label="Undo one episode" className={btn+' !px-3.5'} onClick={()=>q({epsWatched:item.epsWatched-1})}>−1</button>}
+      </div>}
+    </div>}
+
+    <Stars value={item.rating} onChange={v=>q({rating:v})}/>
+
+    <div>
+      <button type="button" onClick={()=>setOpen(o=>!o)} aria-expanded={open}
+        className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-xl px-3 border border-line bg-transparent text-sm text-muted">
+        <span className="inline-flex items-center gap-2"><Icon d={I.note} className="w-4 h-4"/>Notes &amp; details{item.notes&&!open&&<span className="w-1.5 h-1.5 rounded-full bg-accent"/>}</span>
+        <Icon d={I.chev} className={'w-4 h-4 transition '+(open?'rotate-180':'')}/></button>
+      {open&&<div className="mt-3 flex flex-col gap-3">
+        <label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">Your notes or review
+          <textarea rows={4} value={notes} placeholder="What did you think?" onChange={e=>{setNotes(e.target.value);q({notes:e.target.value},true)}} className="mt-1 normal-case tracking-normal text-fg font-normal leading-snug resize-y"/></label>
+        {item.type==='book'&&<div className="grid grid-cols-2 gap-2.5">
+          <NumField label="Pages read" value={item.pagesRead} onChange={v=>q({pagesRead:v},true)}/>
+          <NumField label="Total pages" value={item.pages} onChange={v=>q({pages:v},true)}/></div>}
+        {item.type==='tv'&&<div className="grid grid-cols-2 gap-2.5">
+          <NumField label="Episodes watched" value={item.epsWatched} onChange={v=>q({epsWatched:v},true)}/>
+          <NumField label="Total episodes" value={item.totalEpisodes} onChange={v=>q({totalEpisodes:v},true)}/>
+          {!hasCounts&&<NumField label="Season" value={item.season} onChange={v=>q({season:v||1},true)}/>}</div>}
+        <div className="flex justify-end">
+          {confirm
+            ?<div className="flex gap-2"><button type="button" className={btn} onClick={()=>setConfirm(false)}>Keep</button>
+               <button type="button" className={btn+' !border-[#f08a8a] !text-[#f08a8a]'} onClick={()=>onRemove(item.id)}>Delete for good</button></div>
+            :<button type="button" className={btn+' !text-[#f08a8a]'} onClick={()=>setConfirm(true)}>Delete</button>}
+        </div>
+      </div>}
+    </div>
+  </article>;
+}
+
+/* ---------- add modal ---------- */
+function AddModal({onClose,onAdd}){
+  const [type,setType]=useState('book');
+  const [q,setQ]=useState('');
+  const [status,setStatus]=useState('saved');
+  const [results,setResults]=useState([]);
+  const [loading,setLoading]=useState(false);
+  const [err,setErr]=useState('');
+  const [manual,setManual]=useState(false);
+  const [busy,setBusy]=useState('');
+  const [form,setForm]=useState({title:'',creator:'',year:'',cover:'',total:''});
+  const req=useRef(0);
+
+  useEffect(()=>{
+    const onKey=e=>{if(e.key==='Escape')onClose()};
+    document.addEventListener('keydown',onKey);
+    const prev=document.body.style.overflow; document.body.style.overflow='hidden';
+    return()=>{document.removeEventListener('keydown',onKey);document.body.style.overflow=prev};
+  },[]);
+
+  useEffect(()=>{
+    const id=++req.current;
+    setResults([]);setErr('');
+    const term=q.trim();
+    if(manual||term.length<2){setLoading(false);return;}
+    setLoading(true);
+    const t=setTimeout(async()=>{
+      try{
+        const r=await SEARCH[type](term);
+        if(id!==req.current)return;
+        setResults(r);setLoading(false);setErr(r.length?'':'empty');
+      }catch(e){ if(id===req.current){setLoading(false);setErr('fail');} }
+    },350);
+    return()=>clearTimeout(t);
+  },[q,type,manual]);
+
+  async function pick(c){
+    setBusy(c.key);
+    let extra={};
+    if(c.type==='tv'&&c.tvmazeId){
+      try{extra=await tvEpisodes(c.tvmazeId)}catch(e){}
+    }
+    onAdd({...c,...extra},status);
+  }
+  function submitManual(e){
+    e.preventDefault();
+    const title=form.title.trim(); if(!title)return;
+    const total=toNum(form.total);
+    onAdd({type,title,creator:form.creator.trim(),year:form.year.trim(),cover:form.cover.trim(),
+      pages:type==='book'?total:0,totalEpisodes:type==='tv'?total:0},status);
+  }
+  const totalLabel=type==='book'?'Total pages':'Total episodes';
+
+  return <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{background:'rgba(4,6,10,.72)'}} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
+    <div role="dialog" aria-modal="true" aria-label="Add media" className="pop w-full sm:max-w-xl max-h-[94%] sm:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-line bg-surface" style={{height:'min(94dvh,760px)'}}>
+      <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+        <h2 className="font-display text-xl font-semibold">Add media</h2>
+        <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 rounded-full grid place-items-center border border-line bg-surface2"><Icon d={I.close}/></button>
+      </div>
+      <div className="px-5 flex flex-col gap-3">
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-bg border border-line" role="tablist" aria-label="Category">
+          {Object.entries(TYPES).map(([k,t])=><button key={k} role="tab" aria-selected={type===k} type="button" onClick={()=>setType(k)}
+            className="min-h-[44px] rounded-xl text-sm font-semibold border-0 transition" style={type===k?{background:'var(--surface2)',color:t.color,boxShadow:'inset 0 0 0 1px '+t.color+'66'}:{background:'transparent',color:'var(--muted)'}}>{t.one}</button>)}
+        </div>
+        {!manual&&<div className="relative">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"><Icon d={I.search} className="w-5 h-5"/></span>
+          <input type="search" id="media-search" value={q} onChange={e=>setQ(e.target.value)} placeholder={type==='book'?'Search books by title or author':type==='movie'?'Search movies':'Search TV shows'} autoComplete="off" autoCorrect="off" style={{paddingLeft:'40px'}}/>
+        </div>}
+        <div>
+          <div className="text-xs text-muted font-semibold uppercase tracking-[.06em] mb-1.5">Add as</div>
+          <div className="flex gap-1.5 overflow-x-auto tab-scroll pb-0.5">
+            {STATUSES.map(s=><button key={s.id} type="button" onClick={()=>setStatus(s.id)} aria-pressed={status===s.id}
+              className="shrink-0 min-h-[40px] px-3.5 rounded-full text-[13px] font-semibold border transition"
+              style={status===s.id?{color:s.color,borderColor:s.color,background:s.color+'22'}:{color:'var(--muted)',borderColor:'var(--line)',background:'transparent'}}>{s.short}</button>)}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-3 pb-4" style={{paddingBottom:'max(16px,env(safe-area-inset-bottom,0px))'}}>
+        {manual?
+          <form onSubmit={submitManual} className="flex flex-col gap-3">
+            <label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">Title
+              <input id="m-title" required value={form.title} onChange={e=>setForm({...form,title:e.target.value})} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+            <label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">{type==='book'?'Author':type==='movie'?'Director':'Network or creator'}
+              <input id="m-creator" value={form.creator} onChange={e=>setForm({...form,creator:e.target.value})} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">Year
+                <input id="m-year" inputMode="numeric" maxLength={4} value={form.year} onChange={e=>setForm({...form,year:e.target.value.replace(/\D/g,'')})} className="mt-1 tnum normal-case tracking-normal text-fg font-normal"/></label>
+              {type!=='movie'&&<label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">{totalLabel}
+                <input id="m-total" inputMode="numeric" value={form.total} onChange={e=>setForm({...form,total:e.target.value.replace(/\D/g,'')})} className="mt-1 tnum normal-case tracking-normal text-fg font-normal"/></label>}
+            </div>
+            <label className="block text-xs text-muted font-semibold uppercase tracking-[.06em]">Cover image link (optional)
+              <input id="m-cover" type="url" inputMode="url" placeholder="https://" value={form.cover} onChange={e=>setForm({...form,cover:e.target.value})} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+            <div className="flex gap-2 pt-1">
+              <button type="button" className={btn} onClick={()=>setManual(false)}>Back to search</button>
+              <button type="submit" className={btnPrimary+' flex-1'}>Add {TYPES[type].one.toLowerCase()}</button>
+            </div>
+          </form>
+        :<div className="flex flex-col gap-2">
+          {loading&&<p className="text-sm text-muted py-6 text-center">Searching {SOURCE_NAME[type]}…</p>}
+          {!loading&&q.trim().length<2&&<p className="text-sm text-muted py-6 text-center">Type a title to search {SOURCE_NAME[type]}. Details and cover fill in when you tap a result.</p>}
+          {err==='fail'&&<div className="rounded-2xl border border-line bg-bg p-4 text-sm">
+            <p className="font-semibold">Search didn’t go through</p>
+            <p className="text-muted mt-1">{SOURCE_NAME[type]} couldn’t be reached. Check your connection, or add it by hand.</p></div>}
+          {err==='empty'&&<div className="rounded-2xl border border-line bg-bg p-4 text-sm">
+            <p className="font-semibold">No matches for “{q.trim()}”</p>
+            <p className="text-muted mt-1">Try fewer words, or add it by hand.</p></div>}
+          {results.map(c=><button key={c.key} type="button" disabled={!!busy} onClick={()=>pick(c)}
+            className="w-full text-left flex gap-3 items-center rounded-2xl border border-line bg-bg p-2.5 min-h-[72px] disabled:opacity-60 active:bg-surface2">
+            <Cover item={c} className="w-11 h-16 rounded-lg shrink-0"/>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold leading-snug line-clamp-2">{c.title}</div>
+              <div className="text-sm text-muted truncate">{[c.creator,c.year].filter(Boolean).join(' · ')||'No details'}</div>
+              {c.type==='book'&&c.pages>0&&<div className="text-xs text-muted tnum">{c.pages} pages</div>}
+            </div>
+            <span className="text-sm font-semibold text-accent shrink-0">{busy===c.key?'Adding…':'Add'}</span>
+          </button>)}
+          <button type="button" onClick={()=>setManual(true)} className={btn+' w-full mt-2'}>Can’t find it? Enter it manually</button>
+        </div>}
+      </div>
+    </div>
+  </div>;
+}
+
+/* ---------- app ---------- */
+function useDebounced(v,ms){
+  const [d,setD]=useState(v);
+  useEffect(()=>{const t=setTimeout(()=>setD(v),ms);return()=>clearTimeout(t)},[v,ms]);
+  return d;
+}
+function stamp(){const d=new Date();const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`}
+
+function App(){
+  const [items,setItems]=useState(loadLibrary);
+  const itemsRef=useRef(items);
+  const [tab,setTab]=useState('all');
+  const [sf,setSf]=useState('all');
+  const [query,setQuery]=useState('');
+  const [sort,setSort]=useState('recent');
+  const [adding,setAdding]=useState(false);
+  const [toast,setToast]=useState('');
+  const [pending,setPending]=useState(null);
+  const fileRef=useRef(null);
+  const toastT=useRef(0);
+
+  const notify=useCallback(m=>{setToast(m);clearTimeout(toastT.current);toastT.current=setTimeout(()=>setToast(''),2800)},[]);
+  const commit=useCallback(list=>{itemsRef.current=list;setItems(list)},[]);
+
+  useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){}},[items]);
+
+  const update=useCallback((id,patch,quiet)=>{
+    const cur=itemsRef.current.find(x=>x.id===id); if(!cur)return;
+    const n=applyPatch(cur,patch,quiet);
+    commit(itemsRef.current.map(x=>x.id===id?n:x));
+    if(n.status==='done'&&cur.status!=='done')notify(`Completed “${n.title}”. Tap a star to rate it.`);
+  },[]);
+  const remove=useCallback(id=>{commit(itemsRef.current.filter(x=>x.id!==id));notify('Removed from your library')},[]);
+  const add=useCallback((c,status)=>{
+    commit([blank(c,status),...itemsRef.current]);
+    setAdding(false);notify(`Added “${c.title}”`);
+  },[]);
+  const loadSamples=()=>{commit([...makeSamples(),...itemsRef.current]);notify('Loaded 6 sample items')};
+
+  async function exportJSON(){
+    const json=JSON.stringify({app:'shelfmark',version:1,exportedAt:new Date().toISOString(),items:itemsRef.current},null,2);
+    const filename=`shelfmark-backup-${stamp()}.json`;
+    try{
+      const dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
+      if(dl){await dl.save({filename,data:json});notify('Backup saved');return;}
+    }catch(e){ if(e&&e.code==='declined')return; }
+    try{
+      const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+      const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),5000);
+      notify('Backup downloaded. Look in Files › Downloads.');
+    }catch(e){notify('Export didn’t work in this browser')}
+  }
+  function onFile(e){
+    const f=e.target.files&&e.target.files[0]; e.target.value='';
+    if(!f)return;
+    const r=new FileReader();
+    r.onload=()=>{
+      try{
+        const data=JSON.parse(String(r.result));
+        const arr=Array.isArray(data)?data:data.items;
+        const list=(arr||[]).map(normalize).filter(Boolean);
+        if(!list.length){notify('No valid items found in that file');return;}
+        setPending(list);
+      }catch(err){notify('That file isn’t a Shelfmark backup')}
+    };
+    r.onerror=()=>notify('Couldn’t read that file');
+    r.readAsText(f);
+  }
+  function doImport(mode){
+    const list=pending;
+    if(mode==='replace')commit(list);
+    else{const m=new Map(itemsRef.current.map(x=>[x.id,x]));list.forEach(x=>m.set(x.id,x));commit([...m.values()])}
+    setPending(null);notify(`Imported ${list.length} item${list.length===1?'':'s'}`);
+  }
+
+  /* dashboard numbers */
+  const stats=useMemo(()=>{
+    const done=items.filter(i=>i.status==='done');
+    const by=t=>done.filter(i=>i.type===t).length;
+    const rated=items.filter(i=>i.rating>0);
+    return {done:done.length,book:by('book'),movie:by('movie'),tv:by('tv'),
+      progress:items.filter(i=>i.status==='progress').length,
+      avg:rated.length?rated.reduce((a,b)=>a+b.rating,0)/rated.length:null,rated:rated.length};
+  },[items]);
+
+  /* list: filter live, order from a slightly delayed snapshot so cards don't jump under your finger */
+  const orderSource=useDebounced(items,1800);
+  const cmp=useMemo(()=>({
+    recent:(a,b)=>b.updated-a.updated,
+    rating:(a,b)=>(b.rating-a.rating)||(b.updated-a.updated),
+    title:(a,b)=>a.title.localeCompare(b.title,undefined,{sensitivity:'base'})
+  }[sort]),[sort]);
+  const rank=useMemo(()=>{const m={};[...orderSource].sort(cmp).forEach((x,i)=>m[x.id]=i);return m},[orderSource,cmp]);
+
+  const inTab=useMemo(()=>items.filter(i=>tab==='all'||i.type===tab),[items,tab]);
+  const counts=useMemo(()=>{const c={all:inTab.length};STATUSES.forEach(s=>c[s.id]=inTab.filter(i=>i.status===s.id).length);return c},[inTab]);
+  const shown=useMemo(()=>{
+    const term=query.trim().toLowerCase();
+    return inTab.filter(i=>(sf==='all'||i.status===sf)&&(!term||(i.title+' '+i.creator+' '+i.notes).toLowerCase().includes(term)))
+      .sort((a,b)=>((rank[a.id]??-1)-(rank[b.id]??-1)));
+  },[inTab,sf,query,rank]);
+
+  const tabs=[{id:'all',label:'All',n:items.length},...Object.entries(TYPES).map(([k,t])=>({id:k,label:t.label,n:items.filter(i=>i.type===k).length}))];
+
+  return <div className="gutter" style={{paddingBlock:'20px 48px'}}>
+    <div className="max-w-6xl mx-auto flex flex-col gap-5">
+      <header className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <h1 className="font-display text-3xl font-bold tracking-tight">Shelfmark</h1>
+          <p className="text-sm text-muted">Books, movies and TV in one place</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btnPrimary+' flex-1 md:flex-none'} onClick={()=>setAdding(true)}><Icon d={I.plus}/>Add media</button>
+          <button type="button" className={btn+' flex-1 md:flex-none'} onClick={exportJSON}><Icon d={I.down}/>Export JSON</button>
+          <button type="button" className={btn+' flex-1 md:flex-none'} onClick={()=>fileRef.current&&fileRef.current.click()}><Icon d={I.up}/>Import JSON</button>
+          <input ref={fileRef} id="import-file" type="file" accept=".json,application/json" onChange={onFile} className="hidden" style={{display:'none'}}/>
+        </div>
+      </header>
+
+      <section aria-label="Summary" className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="col-span-2 lg:col-span-1 rounded-2xl border border-line bg-surface p-4">
+          <div className="text-xs uppercase tracking-[.08em] text-muted font-semibold">Completed</div>
+          <div className="flex items-end gap-4 mt-1">
+            <div className="font-display text-5xl font-bold tnum leading-none">{stats.done}</div>
+            <div className="flex gap-3 pb-0.5 text-sm tnum">
+              {Object.entries(TYPES).map(([k,t])=><div key={k}><span className="font-semibold" style={{color:t.color}}>{stats[k]}</span> <span className="text-muted">{k==='tv'?'TV':t.label}</span></div>)}
+            </div>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-line bg-surface p-4">
+          <div className="text-xs uppercase tracking-[.08em] text-muted font-semibold">In progress</div>
+          <div className="font-display text-5xl font-bold tnum leading-none mt-1" style={{color:'var(--accent)'}}>{stats.progress}</div>
+        </div>
+        <div className="rounded-2xl border border-line bg-surface p-4">
+          <div className="text-xs uppercase tracking-[.08em] text-muted font-semibold">Average rating</div>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span className="font-display text-5xl font-bold tnum leading-none" style={{color:stats.avg===null?'var(--muted)':'var(--star)'}}>{stats.avg===null?'–':stats.avg.toFixed(1)}</span>
+            <span className="text-muted tnum">/ 10</span></div>
+          <div className="text-xs text-muted mt-1 tnum">{stats.rated} rated</div>
+        </div>
+      </section>
+
+      {items.length===0?
+        <section className="rounded-3xl border border-dashed border-line2 bg-surface p-8 text-center flex flex-col items-center gap-4">
+          <h2 className="font-display text-2xl font-semibold">Your shelf is empty</h2>
+          <p className="text-muted max-w-md">Search for something you’ve read or watched, or load six popular titles to try the tracker right away.</p>
+          <div className="flex flex-wrap gap-2 justify-center">
+            <button type="button" className={btnPrimary} onClick={loadSamples}>Load 6 sample items</button>
+            <button type="button" className={btn} onClick={()=>setAdding(true)}><Icon d={I.plus}/>Add media</button>
+          </div>
+        </section>
+      :<>
+        <section aria-label="Filters" className="flex flex-col gap-3">
+          <div className="tab-scroll flex gap-1.5 p-1 rounded-2xl bg-surface border border-line self-start max-w-full" role="tablist" aria-label="Category">
+            {tabs.map(t=><button key={t.id} type="button" role="tab" aria-selected={tab===t.id} onClick={()=>setTab(t.id)}
+              className="shrink-0 min-h-[44px] px-4 rounded-xl text-sm font-semibold border-0 transition whitespace-nowrap"
+              style={tab===t.id?{background:'var(--surface2)',color:'var(--fg)',boxShadow:'inset 0 0 0 1px var(--line2)'}:{background:'transparent',color:'var(--muted)'}}>
+              {t.label} <span className="tnum opacity-70 ml-1">{t.n}</span></button>)}
+          </div>
+          <div className="tab-scroll flex gap-1.5">
+            {[{id:'all',label:'All statuses',color:'#e9edf4'},...STATUSES].map(s=><button key={s.id} type="button" aria-pressed={sf===s.id} onClick={()=>setSf(s.id)}
+              className="shrink-0 min-h-[40px] px-3.5 rounded-full text-[13px] font-semibold border transition whitespace-nowrap"
+              style={sf===s.id?{color:s.color,borderColor:s.color,background:s.color+'22'}:{color:'var(--muted)',borderColor:'var(--line)',background:'transparent'}}>
+              {s.id==='all'?s.label:s.short} <span className="tnum opacity-70 ml-0.5">{counts[s.id]}</span></button>)}
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"><Icon d={I.search}/></span>
+              <input id="library-search" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search your library" style={{paddingLeft:'40px'}}/>
+            </div>
+            <select id="sort" aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)} className="sm:w-56">
+              <option value="recent">Recently updated</option>
+              <option value="rating">Highest rated</option>
+              <option value="title">Title A–Z</option>
+            </select>
+          </div>
+        </section>
+
+        {shown.length===0
+          ?<p className="text-center text-muted py-14">Nothing matches these filters.</p>
+          :<section aria-label="Library" className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start">
+            {shown.map(it=><Card key={it.id} item={it} onUpdate={update} onRemove={remove}/>)}
+          </section>}
+      </>}
+
+      <footer className="text-xs text-muted text-center pt-2 max-w-xl mx-auto">
+        Your library saves automatically in this browser. Browsers can clear site data, so tap Export JSON now and then and keep the file in Files.
+        {items.length>0&&<> <button type="button" onClick={loadSamples} className="underline bg-transparent border-0 text-muted p-1">Add the 6 sample items</button></>}
+      </footer>
+    </div>
+
+    {adding&&<AddModal onClose={()=>setAdding(false)} onAdd={add}/>}
+
+    {pending&&<div className="fixed inset-0 z-50 grid place-items-center gutter" style={{background:'rgba(4,6,10,.72)'}}>
+      <div role="dialog" aria-modal="true" aria-label="Import library" className="pop w-full max-w-md rounded-3xl border border-line bg-surface p-5 flex flex-col gap-4">
+        <div><h2 className="font-display text-xl font-semibold">Import {pending.length} item{pending.length===1?'':'s'}?</h2>
+          <p className="text-sm text-muted mt-1">Merge adds them to your library and updates matching items. Replace swaps your whole library for the file.</p></div>
+        <div className="flex flex-col gap-2">
+          <button type="button" className={btnPrimary} onClick={()=>doImport('merge')}>Merge with my library</button>
+          <button type="button" className={btn} onClick={()=>doImport('replace')}>Replace my library</button>
+          <button type="button" className={btn+' !border-transparent !bg-transparent text-muted'} onClick={()=>setPending(null)}>Cancel</button>
+        </div>
+      </div></div>}
+
+    {toast&&<div role="status" className="pop fixed left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] rounded-2xl border border-line2 bg-surface2 px-4 py-3 text-sm shadow-2xl" style={{bottom:'max(20px,env(safe-area-inset-bottom,0px))'}}>{toast}</div>}
+  </div>;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+
+</body></html>
