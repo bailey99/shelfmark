@@ -7,10 +7,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;700&display=swap">
 <style>
-/* Layout: sticky left sidebar (pages, big filter toggles, backup) beside the main column: summary strip, search and sort, then the active page. Stacks to one column below 720px. Dark by design. */
+/* Layout: sticky left sidebar (pages, big filter toggles, backup) beside the main column: summary strip, search and sort, then the active page. Stacks to one column below 720px. Dark by design: OLED black with a single gold accent. */
 :root{
-  --bg:#07131f; --surface:#0d1f31; --surface2:#13293f; --line:#1b3a56; --line2:#2b5578;
-  --fg:#e3f1fb; --muted:#86a8c4; --accent:#37c6e0; --ink:#04202a; --star:#ffcf5c;
+  --bg:#000000; --surface:#09090a; --surface2:#121214; --surface3:#1a1a1d; --line:#232326; --line2:#34343a;
+  --fg:#ffffff; --muted:#a2a2aa; --accent:#f2d899; --ink:#1a1200; --star:#f2d899; --progress:#b8a2ff;
   color-scheme:dark;
 }
 [hidden]{display:none!important}
@@ -21,6 +21,23 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:
 input,textarea,select{font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:44px;width:100%}
 input::placeholder,textarea::placeholder{color:var(--muted)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus,textarea:focus,select:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(242,216,153,.22)}
+input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.tile{--c:var(--accent);position:relative;text-align:left;border-radius:13px;padding:9px 10px 8px;border:1.5px solid var(--line2);background:var(--surface2);color:#c9c9cf;font-weight:600;font-size:11.5px;min-height:62px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.tile .h{display:flex;align-items:center;gap:6px;color:#b8b8bf}
+.tile .h svg{width:13px;height:13px;color:var(--c);flex:none}
+.tile .h i{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none}
+.tile b{display:block;font-family:Outfit,Inter,sans-serif;font-size:24px;line-height:1.05;color:#e8e8ec;margin-top:3px;font-variant-numeric:tabular-nums}
+.tile[aria-pressed=true]{background:color-mix(in srgb,var(--c) 22%,#000);border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 8px 22px -8px color-mix(in srgb,var(--c) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.1)}
+.tile[aria-pressed=true] .h{color:#fff}.tile[aria-pressed=true] b{color:var(--c)}
+.tile[aria-pressed=true]::after{content:"";position:absolute;right:8px;bottom:9px;width:14px;height:14px;border-radius:50%;background:var(--c) center/9px no-repeat;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2l2.1 2.1L8 3' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.tt3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tt3 .tile{padding:9px 8px 8px;font-size:11px}.tt3 .tile b{font-size:22px}
+.chip{--c:var(--accent);display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 6px 0 12px;border-radius:99px;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 16%,#000);color:var(--c);font-weight:700;font-size:12px}
+.chip u{text-decoration:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:color-mix(in srgb,var(--c) 28%,#000);font-size:14px;line-height:1}
+.stk{position:sticky;top:0;z-index:20;background:var(--bg);display:flex;flex-direction:column;gap:8px;margin:0 calc(-1*max(20px,env(safe-area-inset-right,0px))) 0 -22px;padding:10px max(20px,env(safe-area-inset-right,0px)) 8px 22px}
+.stk.on{border-bottom:1px solid var(--line2);box-shadow:0 12px 18px -12px rgba(0,0,0,.95)}
+.po.dim .pc,.po.dim .pt{opacity:.68}
+.navbtn[aria-current=page]{box-shadow:inset 3px 0 var(--accent),inset 0 1px 0 rgba(255,255,255,.05)}
 .tnum{font-variant-numeric:tabular-nums}
 .app{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
 .side{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);padding:20px 14px 18px max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:6px}
@@ -34,6 +51,7 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
   .side{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line);padding:16px max(16px,env(safe-area-inset-right,0px)) 14px max(16px,env(safe-area-inset-left,0px))}
   .main{padding:16px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
   .navrow{flex-direction:row}.navrow>*{flex:1}
+  .stk{margin:0 calc(-1*max(16px,env(safe-area-inset-right,0px))) 0 calc(-1*max(16px,env(safe-area-inset-left,0px)));padding:10px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px))}
   .foot{flex-direction:row;flex-wrap:wrap}.foot>button{flex:1}
   .wall{grid-template-columns:repeat(auto-fill,minmax(78px,1fr))}
 }
@@ -41,7 +59,7 @@ input::placeholder,textarea::placeholder{color:var(--muted)}
 @media (prefers-reduced-motion:no-preference){.pop{animation:pop .18s ease-out}@keyframes pop{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}}
 </style>
 
-<div id="root"><p style="padding:24px;color:#86a8c4">Loading your library…</p></div>
+<div id="root"><p style="padding:24px;color:#a2a2aa">Loading your library…</p></div>
 
 <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
@@ -59,12 +77,16 @@ const TYPES={
   tv:{label:'TV shows',one:'TV show',color:'#7cc0f5'}
 };
 const STATUSES=[
-  {id:'progress',label:'In progress',short:'In progress',color:'#37c6e0'},
-  {id:'saved',label:'Saved for future',short:'Saved',color:'#9aa7bd'},
+  {id:'progress',label:'In progress',short:'In progress',color:'#b8a2ff'},
+  {id:'saved',label:'Saved for future',short:'Saved',color:'#9aa3b5'},
   {id:'done',label:'Completed',short:'Completed',color:'#6fcf97'},
-  {id:'dropped',label:'Dropped',short:'Dropped',color:'#f08a8a'}
+  {id:'dropped',label:'Dropped',short:'Dropped',color:'#e5535f'}
 ];
 const STATUS_BY_ID=Object.fromEntries(STATUSES.map(s=>[s.id,s]));
+const SI={progress:<path d="M8 5l11 7-11 7z" fill="currentColor"/>,saved:<path d="M7 4h10v16l-5-4-5 4z" fill="currentColor"/>,
+  done:<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>,
+  dropped:<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/>};
+function StatusIcon({id,className='w-3 h-3'}){return <svg viewBox="0 0 24 24" className={className} aria-hidden="true">{SI[id]}</svg>}
 
 const btn='inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px] text-sm font-semibold border border-line bg-surface2 text-fg active:scale-[.98] transition select-none';
 const btnPrimary='inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px] text-sm font-bold border border-transparent bg-accent text-ink active:scale-[.98] transition select-none';
@@ -263,7 +285,7 @@ function TmdbBox({onChange}){
   return <form className="rounded-2xl border border-line bg-bg p-3.5 flex flex-col gap-2.5" onSubmit={e=>{e.preventDefault();if(val.trim()){setTmdbKey(val);setVal('');setOpen(false);onChange()}}}>
     <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">TMDB API key or read access token
       <input id="tmdb-key" value={val} onChange={e=>setVal(e.target.value)} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
-    <p className="text-xs text-muted m-0">Free at themoviedb.org: make an account, then open Settings and API. The key stays in this browser only and is not included in backups.</p>
+    <p className="text-xs text-muted m-0">Free at themoviedb.org: make an account, then open Settings and API. The key stays in this browser and is included in JSON backups, so keep backup files private.</p>
     <div className="flex gap-2"><button type="button" className={btn} onClick={()=>setOpen(false)}>Cancel</button><button type="submit" className={btnPrimary+' flex-1'}>Save key</button></div>
   </form>;
 }
@@ -303,7 +325,7 @@ function Stars({value,onChange}){
   return <div>
     <div className="flex items-center justify-between mb-0.5">
       <span className="text-[11px] uppercase tracking-[.09em] text-muted font-bold">Rating</span>
-      <span className="tnum text-sm font-semibold rounded-full px-2.5 py-0.5 border" style={value?{color:'var(--star)',borderColor:'rgba(255,207,92,.45)',background:'rgba(255,207,92,.1)'}:{color:'var(--muted)',borderColor:'var(--line)'}}>
+      <span className="tnum text-sm font-semibold rounded-full px-2.5 py-0.5 border" style={value?{color:'var(--star)',borderColor:'rgba(242,216,153,.45)',background:'rgba(242,216,153,.1)'}:{color:'var(--muted)',borderColor:'var(--line)'}}>
         {value?`${value}/10`:'Not rated'}</span>
     </div>
     <div className="flex" role="radiogroup" aria-label="Rating out of 10">
@@ -318,7 +340,7 @@ function Stars({value,onChange}){
 }
 function Bar({value,className=''}){
   return <div className={'h-[6px] rounded-full overflow-hidden bg-line '+className} role="progressbar" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
-    <div className="h-full rounded-full bg-accent transition-all" style={{width:clamp(value,0,100)+'%'}}/></div>;
+    <div className="h-full rounded-full transition-all" style={{width:clamp(value,0,100)+'%',background:'var(--progress)'}}/></div>;
 }
 function NumField({label,value,onChange}){
   return <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">{label}
@@ -326,22 +348,23 @@ function NumField({label,value,onChange}){
 }
 function StatusPill({status}){
   const s=STATUS_BY_ID[status];
-  return <span className="inline-block text-[11.5px] font-bold rounded-full px-2.5 py-0.5 whitespace-nowrap" style={{color:s.color,background:s.color+'24'}}>{s.label}</span>;
+  return <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold rounded-full pl-2 pr-2.5 py-0.5 whitespace-nowrap" style={{color:s.color,background:s.color+'29',border:'1px solid '+s.color+'73'}}><StatusIcon id={status} className="w-[11px] h-[11px]"/>{s.label}</span>;
 }
 
 /* ---------- poster wall (dense) ---------- */
 function Poster({item,onOpen}){
   const s=STATUS_BY_ID[item.status];
   const prog=item.status==='progress'&&(item.type==='book'||item.type==='tv');
-  return <button type="button" onClick={()=>onOpen(item.id)} className="text-left min-w-0 bg-transparent border-0 p-0 group"
+  return <button type="button" onClick={()=>onOpen(item.id)} className={'po text-left min-w-0 bg-transparent border-0 p-0 group rounded-xl'+(item.status==='dropped'?' dim':'')}
     aria-label={`${item.title}, ${s.label}${item.rating?`, rated ${item.rating} of 10`:''}. Open details.`}>
-    <div className="relative rounded-md overflow-hidden ring-1 ring-line group-active:scale-[.97] transition">
+    <div className="pc relative rounded-[9px] overflow-hidden group-active:scale-[.97] transition" style={{boxShadow:'0 0 0 1px rgba(255,255,255,.07),0 6px 14px -6px rgba(0,0,0,.9)'}}>
       <Cover item={item} className="w-full aspect-[2/3]" fs={24}/>
-      <span className="absolute left-1 top-1 w-2.5 h-2.5 rounded-full" style={{background:s.color,boxShadow:'0 0 0 2px rgba(0,0,0,.5)'}}/>
-      {item.rating>0&&<span className="absolute right-1 top-1 rounded-full px-1.5 text-[10px] font-bold leading-4 bg-black/70 tnum" style={{color:'var(--star)'}}>★{item.rating}</span>}
-      {prog&&<div className="absolute left-1 right-1 bottom-1"><div className="h-1 rounded-full bg-black/60 overflow-hidden"><div className="h-full bg-accent" style={{width:pctOf(item)+'%'}}/></div></div>}
+      <span className="absolute left-0 top-0 w-6 h-6 grid place-items-center" style={{background:s.color,color:'#000',borderRadius:'0 0 9px 0'}}><StatusIcon id={item.status}/></span>
+      {item.rating>0&&<span className="absolute right-1 top-1 rounded-full px-1.5 text-[10px] font-bold leading-4 bg-black/80 tnum" style={{color:'var(--star)'}}>★{item.rating}</span>}
+      {prog&&<div className="absolute left-0 right-0 bottom-0 h-1 bg-white/20"><div className="h-full" style={{width:pctOf(item)+'%',background:'var(--progress)'}}/></div>}
+      {item.status==='done'&&<div className="absolute left-0 right-0 bottom-0 h-1" style={{background:'var(--accent)'}}/>}
     </div>
-    <div className="mt-1 text-[11.5px] font-semibold leading-tight truncate">{item.title}</div>
+    <div className="pt mt-1.5 text-[12px] font-semibold leading-tight truncate" style={{color:'#ececf0'}}>{item.title}</div>
   </button>;
 }
 
@@ -359,10 +382,10 @@ function Detail({item,onUpdate,onRemove,onClose}){
   const pos=item.type==='tv'?tvPos(item):null;
   const hasCounts=item.type==='tv'&&item.seasonCounts&&item.seasonCounts.length>0;
 
-  return <div className="fixed inset-0 z-50 grid place-items-center p-3 sm:p-6" style={{background:'rgba(3,8,14,.72)'}} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
-    <div role="dialog" aria-modal="true" aria-label={item.title} className="pop w-full max-w-[560px] max-h-[94dvh] overflow-y-auto rounded-3xl border border-line2 bg-surface p-4 sm:p-5 flex flex-col gap-4 shadow-2xl">
+  return <div className="fixed inset-0 z-50 grid place-items-center p-3 sm:p-6" style={{background:'rgba(0,0,0,.72)'}} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
+    <div role="dialog" aria-modal="true" aria-label={item.title} className="pop w-full max-w-[600px] max-h-[94dvh] overflow-y-auto rounded-3xl border border-line2 bg-surface2 p-4 sm:p-5 !pb-0 flex flex-col gap-4 shadow-2xl" style={{boxShadow:'0 30px 80px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.07)'}}>
       <div className="flex gap-4">
-        <Cover item={item} className="w-[104px] sm:w-[128px] aspect-[2/3] rounded-xl shrink-0" fs={40}/>
+        <Cover item={item} className="w-[104px] sm:w-[150px] aspect-[2/3] rounded-xl shrink-0" fs={44}/>
         <div className="flex-1 min-w-0 flex flex-col gap-3">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -374,8 +397,9 @@ function Detail({item,onUpdate,onRemove,onClose}){
           </div>
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Status">
             {STATUSES.map(s=>{const on=item.status===s.id;return <button key={s.id} type="button" aria-pressed={on} onClick={()=>q({status:s.id})}
-              className="min-h-[44px] rounded-xl text-[13px] font-semibold border transition"
-              style={on?{color:s.color,borderColor:s.color,background:s.color+'26'}:{color:'var(--muted)',borderColor:'var(--line)',background:'transparent'}}>{s.short}</button>})}
+              className="min-h-[44px] rounded-xl text-[13px] font-semibold border-[1.5px] transition inline-flex items-center justify-center gap-1.5"
+              style={on?{color:'#000',borderColor:s.color,background:s.color,fontWeight:700}:{color:'#c9c9cf',borderColor:'var(--line2)',background:'var(--surface3)'}}>
+              <StatusIcon id={s.id} className="w-[13px] h-[13px]"/>{s.short}</button>})}
           </div>
         </div>
       </div>
@@ -385,7 +409,7 @@ function Detail({item,onUpdate,onRemove,onClose}){
           <span className="tnum font-semibold">{item.pagesRead}{item.pages>0?` / ${item.pages}`:''}</span></div>
         {item.pages>0&&<Bar value={pctOf(item)}/>}
         <div className="grid grid-cols-3 gap-2 mt-2.5">
-          {[1,10,25].map(n=><button key={n} type="button" className={n===1?btnPrimary:btn} onClick={()=>q({pagesRead:item.pagesRead+n})}>+{n} {n===1?'page':'pages'}</button>)}
+          {[1,10,25].map(n=><button key={n} type="button" className={btn} onClick={()=>q({pagesRead:item.pagesRead+n})}>+{n} {n===1?'page':'pages'}</button>)}
         </div>
       </div>}
 
@@ -399,7 +423,7 @@ function Detail({item,onUpdate,onRemove,onClose}){
             <button type="button" aria-label="Previous season" className="w-11 min-h-[44px] bg-transparent border-0 text-lg" onClick={()=>q({season:Math.max(1,item.season-1)},true)}>−</button>
             <span className="tnum text-sm font-semibold px-1 min-w-[3.5rem] text-center">S{item.season}</span>
             <button type="button" aria-label="Next season" className="w-11 min-h-[44px] bg-transparent border-0 text-lg" onClick={()=>q({season:item.season+1},true)}>+</button></div>}
-          <button type="button" className={btnPrimary+' flex-1'} onClick={()=>q({epsWatched:item.epsWatched+1})}>+1 episode</button>
+          <button type="button" className={btn+' flex-1'} onClick={()=>q({epsWatched:item.epsWatched+1})}>+1 episode</button>
           {item.epsWatched>0&&<button type="button" aria-label="Undo one episode" className={btn+' !px-4'} onClick={()=>q({epsWatched:item.epsWatched-1})}>−1</button>}
         </div>
       </div>}
@@ -417,11 +441,11 @@ function Detail({item,onUpdate,onRemove,onClose}){
         <NumField label="Total episodes" value={item.totalEpisodes} onChange={v=>q({totalEpisodes:v},true)}/>
         {!hasCounts&&<NumField label="Season" value={item.season} onChange={v=>q({season:v||1},true)}/>}</div>}
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 sticky bottom-0 z-10 -mx-4 sm:-mx-5 px-4 sm:px-5 py-3 rounded-b-3xl border-t border-line2 bg-surface">
         {confirm
           ?<div className="flex gap-2"><button type="button" className={btn} onClick={()=>setConfirm(false)}>Keep</button>
-             <button type="button" className={btn+' !border-[#f08a8a] !text-[#f08a8a]'} onClick={()=>onRemove(item.id)}>Delete for good</button></div>
-          :<button type="button" className={btn+' !border-transparent !bg-transparent !text-[#f08a8a]'} onClick={()=>setConfirm(true)}>Delete</button>}
+             <button type="button" className={btn+' !border-[#e5535f] !text-[#e5535f]'} onClick={()=>onRemove(item.id)}>Delete for good</button></div>
+          :<button type="button" className={btn+' !border-transparent !bg-transparent !text-[#e5535f]'} onClick={()=>setConfirm(true)}>Delete</button>}
         <button type="button" className={btnPrimary+' px-8'} onClick={onClose}>Done</button>
       </div>
     </div>
@@ -486,7 +510,7 @@ function AddModal({onClose,onAdd}){
   }
   const totalLabel=type==='book'?'Total pages':'Total episodes';
 
-  return <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{background:'rgba(3,8,14,.72)'}} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
+  return <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center" style={{background:'rgba(0,0,0,.72)'}} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
     <div role="dialog" aria-modal="true" aria-label="Add media" className="pop w-full sm:max-w-xl flex flex-col rounded-t-3xl sm:rounded-3xl border border-line2 bg-surface" style={{height:'min(94dvh,760px)'}}>
       <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
         <h2 className="font-display text-xl font-bold">Add media</h2>
@@ -584,7 +608,7 @@ function TablePage({list,onOpen,filtered,onClear}){
           <td className="px-3.5 py-2"><div className="flex items-center gap-3 min-w-0">
             <Cover item={it} className="w-[34px] aspect-[2/3] rounded-md shrink-0" fs={15}/>
             <div className="min-w-0"><div className="font-semibold">{it.title}</div><div className="text-xs text-muted">{[it.creator,it.year].filter(Boolean).join(' · ')}</div></div></div></td>
-          <td className="px-3.5 py-2 font-semibold text-sm" style={{color:t.color}}>{t.one}</td>
+          <td className="px-3.5 py-2 font-semibold text-sm"><span className="inline-block w-2 h-2 rounded-full mr-2" style={{background:t.color}}/>{t.one}</td>
           <td className="px-3.5 py-2"><StatusPill status={it.status}/></td>
           <td className="px-3.5 py-2" style={{minWidth:150}}>{txt?<><Bar value={pctOf(it)}/><div className="text-xs text-muted tnum mt-1">{txt}</div></>:<span className="text-muted">–</span>}</td>
           <td className="px-3.5 py-2 tnum font-bold" style={{color:it.rating?'var(--star)':'var(--muted)'}}>{it.rating?`${it.rating} / 10`:<span className="font-normal text-sm">Not rated</span>}</td>
@@ -610,7 +634,7 @@ function StatsPage({items}){
         <div className="text-sm text-muted mt-2">{cnt('book')} books · {cnt('movie')} movies · {cnt('tv')} TV</div></div>
       <div className="rounded-2xl border border-line bg-surface p-4">
         <div className="text-[11px] uppercase tracking-[.09em] text-muted font-bold">In progress</div>
-        <div className="font-display text-5xl font-bold tnum leading-none mt-1 text-accent">{inProg.length}</div>
+        <div className="font-display text-5xl font-bold tnum leading-none mt-1" style={{color:'var(--progress)'}}>{inProg.length}</div>
         <div className="text-sm text-muted mt-3">{inProg.map(i=>i.title).join(', ')||'Nothing right now'}</div></div>
       <div className="rounded-2xl border border-line bg-surface p-4">
         <div className="text-[11px] uppercase tracking-[.09em] text-muted font-bold">Average rating</div>
@@ -651,6 +675,8 @@ function App(){
   const [openId,setOpenId]=useState(null);
   const [toast,setToast]=useState('');
   const [pending,setPending]=useState(null);
+  const [stuck,setStuck]=useState(false);
+  useEffect(()=>{const f=()=>setStuck(window.scrollY>90);f();window.addEventListener('scroll',f,{passive:true});return()=>window.removeEventListener('scroll',f)},[]);
   const fileRef=useRef(null);
   const toastT=useRef(0);
 
@@ -672,7 +698,9 @@ function App(){
   const loadSamples=()=>{commit([...makeSamples(),...itemsRef.current]);notify('Loaded 6 sample items')};
 
   async function exportJSON(){
-    const json=JSON.stringify({app:'shelfmark',version:1,exportedAt:new Date().toISOString(),items:itemsRef.current},null,2);
+    const payload={app:'shelfmark',version:1,exportedAt:new Date().toISOString(),items:itemsRef.current};
+    const key=getTmdbKey(); if(key)payload.tmdbKey=key;
+    const json=JSON.stringify(payload,null,2);
     const filename=`shelfmark-backup-${stamp()}.json`;
     try{
       const dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null;
@@ -695,17 +723,19 @@ function App(){
         const arr=Array.isArray(data)?data:data.items;
         const list=(arr||[]).map(normalize).filter(Boolean);
         if(!list.length){notify('No valid items found in that file');return;}
-        setPending(list);
+        const key=!Array.isArray(data)&&typeof data.tmdbKey==='string'?data.tmdbKey.trim():'';
+        setPending({list,key});
       }catch(err){notify('That file isn’t a Shelfmark backup')}
     };
     r.onerror=()=>notify('Couldn’t read that file');
     r.readAsText(f);
   }
   function doImport(mode){
-    const list=pending;
+    const list=pending.list,key=pending.key;
+    if(key)setTmdbKey(key);
     if(mode==='replace')commit(list);
     else{const m=new Map(itemsRef.current.map(x=>[x.id,x]));list.forEach(x=>m.set(x.id,x));commit([...m.values()])}
-    setPending(null);notify(`Imported ${list.length} item${list.length===1?'':'s'}`);
+    setPending(null);notify(`Imported ${list.length} item${list.length===1?'':'s'}${key?' and your TMDB key':''}`);
   }
 
   /* filtering: Type and Status combine (any chosen type AND any chosen status) */
@@ -744,38 +774,35 @@ function App(){
       <div className="text-[10.5px] uppercase tracking-[.09em] font-bold text-muted ml-2 mt-1 mb-1">Pages</div>
       <nav className="navrow" aria-label="Pages">
         {pages.map(([id,label])=><button key={id} type="button" onClick={()=>setView(id)} aria-current={view===id?'page':undefined}
-          className="flex items-center gap-2.5 min-h-[44px] px-2.5 rounded-xl border text-sm font-semibold text-left"
-          style={view===id?{background:'var(--surface2)',color:'var(--fg)',borderColor:'var(--accent)'}:{background:'transparent',color:'var(--muted)',borderColor:'transparent'}}>
+          className="navbtn flex items-center gap-2.5 min-h-[44px] px-2.5 rounded-xl border-0 text-sm font-semibold text-left"
+          style={view===id?{background:'var(--surface3)',color:'var(--fg)'}:{background:'transparent',color:'var(--muted)'}}>
           <Icon d={I[id]} className="w-[18px] h-[18px]"/>{label}</button>)}
       </nav>
 
       <div className="flex items-center justify-between ml-2 mt-3 mb-1 pr-1">
         <span className="text-[10.5px] uppercase tracking-[.09em] font-bold text-muted">Type</span>
         {types.length>0&&<button type="button" className="text-xs font-semibold text-accent bg-transparent border-0 p-1" onClick={()=>setTypes([])}>Clear</button>}</div>
-      <div className="flex gap-1 p-1 rounded-2xl border border-line bg-bg" role="group" aria-label="Type">
-        {Object.entries(TYPES).map(([k,t])=>{const on=types.includes(k);return <button key={k} type="button" aria-pressed={on} onClick={()=>setTypes(toggle(types,k))}
-          className="flex-1 min-w-0 min-h-[52px] rounded-xl border-0 flex flex-col items-center justify-center transition"
-          style={on?{background:t.color+'30',boxShadow:`inset 0 0 0 1px ${t.color}`,color:'var(--fg)'}:{background:'transparent',color:'var(--muted)'}}>
-          <span className="text-[12px] font-semibold">{t.label}</span><span className="text-[11px] tnum opacity-80">{typeCounts[k]}</span></button>})}
+      <div className="tt3" role="group" aria-label="Type">
+        {Object.entries(TYPES).map(([k,t])=>{const on=types.includes(k);return <button key={k} type="button" aria-pressed={on} onClick={()=>setTypes(toggle(types,k))} className="tile" style={{'--c':t.color}}>
+          <span className="h"><i/>{t.label==='TV shows'?'TV':t.label}</span><b>{typeCounts[k]}</b></button>})}
       </div>
 
       <div className="flex items-center justify-between ml-2 mt-3 mb-1 pr-1">
         <span className="text-[10.5px] uppercase tracking-[.09em] font-bold text-muted">Status</span>
         {sts.length>0&&<button type="button" className="text-xs font-semibold text-accent bg-transparent border-0 p-1" onClick={()=>setSts([])}>Clear</button>}</div>
       <div className="statgrid" role="group" aria-label="Status">
-        {STATUSES.map(s=>{const on=sts.includes(s.id);return <button key={s.id} type="button" aria-pressed={on} onClick={()=>setSts(toggle(sts,s.id))}
-          className="text-left rounded-xl px-3 py-2 border transition min-h-[56px]"
-          style={on?{borderColor:s.color,background:s.color+'26'}:{borderColor:'var(--line)',background:'var(--bg)'}}>
-          <b className="font-display text-[22px] leading-none tnum block" style={{color:on?s.color:'var(--muted)'}}>{stCounts[s.id]}</b>
-          <span className="text-[11px] font-semibold" style={{color:on?'var(--fg)':'var(--muted)'}}>{s.short}</span></button>})}
+        {STATUSES.map(s=>{const on=sts.includes(s.id);return <button key={s.id} type="button" aria-pressed={on} onClick={()=>setSts(toggle(sts,s.id))} className="tile" style={{'--c':s.color}}>
+          <span className="h"><StatusIcon id={s.id}/>{s.short}</span><b>{stCounts[s.id]}</b></button>})}
       </div>
 
       <div className="foot">
         <button type="button" className={btnPrimary} onClick={()=>setAdding(true)}><Icon d={I.plus}/>Add media</button>
-        <button type="button" className={btn} onClick={exportJSON}><Icon d={I.down}/>Export JSON</button>
-        <button type="button" className={btn} onClick={()=>fileRef.current&&fileRef.current.click()}><Icon d={I.up}/>Import JSON</button>
+        <div className="grid grid-cols-2 gap-1.5 w-full">
+          <button type="button" className={btn+' !px-2'} onClick={exportJSON} aria-label="Export JSON"><Icon d={I.down} className="w-[15px] h-[15px]"/>Export</button>
+          <button type="button" className={btn+' !px-2'} onClick={()=>fileRef.current&&fileRef.current.click()} aria-label="Import JSON"><Icon d={I.up} className="w-[15px] h-[15px]"/>Import</button>
+        </div>
         <input ref={fileRef} id="import-file" type="file" accept=".json,application/json" onChange={onFile} style={{display:'none'}}/>
-        <p className="text-[11.5px] text-muted mx-1 mb-0 mt-1 w-full">Saves automatically in this browser. Export a backup now and then, because Safari can clear site data.</p>
+        <p className="text-[11.5px] text-muted mx-1 mb-0 mt-1 w-full">Saves automatically in this browser. Export a backup now and then, because Safari can clear site data. Backups include your TMDB key, so keep the file private.</p>
       </div>
     </aside>
 
@@ -783,13 +810,15 @@ function App(){
       {view!=='stats'&&<>
         <section aria-label="Summary" className="flex flex-wrap items-baseline gap-x-8 gap-y-1">
           <div><b className="font-display text-[28px] font-bold tnum mr-1.5">{stats.done}</b><span className="text-muted">completed · {stats.book} books, {stats.movie} movies, {stats.tv} TV</span></div>
-          <div><b className="font-display text-[28px] font-bold tnum mr-1.5 text-accent">{stats.progress}</b><span className="text-muted">in progress</span></div>
+          <div><b className="font-display text-[28px] font-bold tnum mr-1.5" style={{color:'var(--progress)'}}>{stats.progress}</b><span className="text-muted">in progress</span></div>
           <div><b className="font-display text-[28px] font-bold tnum mr-1.5" style={{color:stats.avg===null?'var(--muted)':'var(--star)'}}>{stats.avg===null?'–':stats.avg.toFixed(1)}</b><span className="text-muted">average / 10</span></div>
         </section>
+        <div className={'stk'+(stuck?' on':'')}>
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"><Icon d={I.search}/></span>
-            <input id="library-search" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search your library" style={{paddingLeft:'40px'}}/>
+            <input id="library-search" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search your library" style={{paddingLeft:'42px',paddingRight:'44px'}}/>
+            {query&&<button type="button" aria-label="Clear search" onClick={()=>{setQuery('');const el=document.getElementById('library-search');if(el)el.focus()}} className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-0 grid place-items-center text-base leading-none" style={{background:'var(--surface3)'}}>×</button>}
           </div>
           <select id="sort" aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)} className="sm:w-56">
             <option value="recent">Recently updated</option>
@@ -797,12 +826,14 @@ function App(){
             <option value="title">Title A–Z</option>
           </select>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted min-h-[28px]">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted min-h-[32px]">
           {filtered?<>Showing {shown.length} of {items.length}
-            {types.map(k=><span key={k} className="px-2.5 py-0.5 rounded-full bg-surface2 border border-line text-fg font-semibold text-xs">{TYPES[k].label}</span>)}
-            {sts.map(k=><span key={k} className="px-2.5 py-0.5 rounded-full bg-surface2 border border-line text-fg font-semibold text-xs">{STATUS_BY_ID[k].short}</span>)}
+            {types.map(k=><button key={k} type="button" className="chip" style={{'--c':TYPES[k].color}} aria-label={`Remove ${TYPES[k].label}`} onClick={()=>setTypes(types.filter(x=>x!==k))}>{TYPES[k].label}<u>×</u></button>)}
+            {sts.map(k=><button key={k} type="button" className="chip" style={{'--c':STATUS_BY_ID[k].color}} aria-label={`Remove ${STATUS_BY_ID[k].short}`} onClick={()=>setSts(sts.filter(x=>x!==k))}>{STATUS_BY_ID[k].short}<u>×</u></button>)}
+            {term&&<span className="chip" style={{paddingRight:12}}>“{query.trim()}”</span>}
             <button type="button" onClick={clearAll} className="bg-transparent border-0 text-accent font-semibold p-1">Clear filters</button></>
           :<>Showing all {items.length} item{items.length===1?'':'s'}</>}
+        </div>
         </div>
       </>}
 
@@ -825,10 +856,10 @@ function App(){
     {open&&<Detail key={open.id} item={open} onUpdate={update} onRemove={remove} onClose={()=>setOpenId(null)}/>}
     {adding&&<AddModal onClose={()=>setAdding(false)} onAdd={add}/>}
 
-    {pending&&<div className="fixed inset-0 z-50 grid place-items-center p-4" style={{background:'rgba(3,8,14,.72)'}}>
+    {pending&&<div className="fixed inset-0 z-50 grid place-items-center p-4" style={{background:'rgba(0,0,0,.72)'}}>
       <div role="dialog" aria-modal="true" aria-label="Import library" className="pop w-full max-w-md rounded-3xl border border-line2 bg-surface p-5 flex flex-col gap-4">
-        <div><h2 className="font-display text-xl font-bold">Import {pending.length} item{pending.length===1?'':'s'}?</h2>
-          <p className="text-sm text-muted mt-1">Merge adds them to your library and updates matching items. Replace swaps your whole library for the file.</p></div>
+        <div><h2 className="font-display text-xl font-bold">Import {pending.list.length} item{pending.list.length===1?'':'s'}?</h2>
+          <p className="text-sm text-muted mt-1">Merge adds them to your library and updates matching items. Replace swaps your whole library for the file.{pending.key?' This file also contains a TMDB key, which will be saved on this device.':''}</p></div>
         <div className="flex flex-col gap-2">
           <button type="button" className={btnPrimary} onClick={()=>doImport('merge')}>Merge with my library</button>
           <button type="button" className={btn} onClick={()=>doImport('replace')}>Replace my library</button>
