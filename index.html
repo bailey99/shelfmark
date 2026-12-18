@@ -311,18 +311,21 @@ async function tvEpisodes(id){
 const SOURCE_NAME={book:'Open Library',movie:'Wikidata',tv:'TVMaze'};
 const srcName=t=>t==='movie'?(getTmdbKey()?'TMDB':'Wikidata'):SOURCE_NAME[t];
 
+const TMDB_CREDIT='This product uses the TMDB API but is not endorsed or certified by TMDB.';
 function TmdbBox({onChange}){
   const [open,setOpen]=useState(false);
   const [val,setVal]=useState('');
   const row='flex items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-3.5 py-2.5 text-sm';
-  if(getTmdbKey())return <div className={row}><span className="text-muted">Movie search uses <b className="text-fg">TMDB</b>, with Wikidata as backup.</span>
-    <button type="button" className="text-accent font-semibold bg-transparent border-0 p-2 shrink-0" onClick={()=>{setTmdbKey('');onChange()}}>Remove key</button></div>;
+  if(getTmdbKey())return <div><div className={row}><span className="text-muted">Movie search uses <b className="text-fg">TMDB</b>, with Wikidata as backup.</span>
+    <button type="button" className="text-accent font-semibold bg-transparent border-0 p-2 shrink-0" onClick={()=>{setTmdbKey('');onChange()}}>Remove key</button></div>
+    <p className="text-[11px] text-muted mx-1 mt-1.5 mb-0">{TMDB_CREDIT}</p></div>;
   if(!open)return <div className={row}><span className="text-muted">Missing posters? Add a free TMDB key for better movie results.</span>
     <button type="button" className="text-accent font-semibold bg-transparent border-0 p-2 shrink-0" onClick={()=>setOpen(true)}>Add key</button></div>;
   return <form className="rounded-2xl border border-line bg-bg p-3.5 flex flex-col gap-2.5" onSubmit={e=>{e.preventDefault();if(val.trim()){setTmdbKey(val);setVal('');setOpen(false);onChange()}}}>
     <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">TMDB API key or read access token
       <input id="tmdb-key" value={val} onChange={e=>setVal(e.target.value)} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
     <p className="text-xs text-muted m-0">Free at themoviedb.org: make an account, then open Settings and API. The key stays in this browser and is included in JSON backups, so keep backup files private.</p>
+    <p className="text-[11px] text-muted m-0">{TMDB_CREDIT}</p>
     <div className="flex gap-2"><button type="button" className={btn} onClick={()=>setOpen(false)}>Cancel</button><button type="submit" className={btnPrimary+' flex-1'}>Save key</button></div>
   </form>;
 }
@@ -409,6 +412,8 @@ function Poster({item,onOpen}){
 function Detail({item,onUpdate,onRemove,onClose}){
   const [notes,setNotes]=useState(item.notes);
   const [confirm,setConfirm]=useState(false);
+  const [ttl,setTtl]=useState(item.title);
+  const [gtext,setGtext]=useState((item.genres||[]).join(', '));
   useEffect(()=>{
     const onKey=e=>{if(e.key==='Escape')onClose()};
     document.addEventListener('keydown',onKey);
@@ -476,6 +481,24 @@ function Detail({item,onUpdate,onRemove,onClose}){
 
       <label className="block text-[11px] text-muted font-bold uppercase tracking-[.09em]">Notes
         <textarea id="notes" rows={3} value={notes} placeholder="What did you think?" onChange={e=>{setNotes(e.target.value);q({notes:e.target.value},true)}} className="mt-1 normal-case tracking-normal text-fg font-normal text-base leading-snug resize-y"/></label>
+
+      <details className="group rounded-2xl border border-line2 bg-surface3">
+        <summary className="min-h-[44px] px-4 flex items-center justify-between cursor-pointer list-none text-sm font-semibold select-none">
+          <span>Edit details</span>
+          <svg viewBox="0 0 24 24" className="w-4 h-4 transition group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <div className="px-4 pb-4 pt-1 flex flex-col gap-3">
+          <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">Title
+            <input id="e-title" value={ttl} onChange={e=>setTtl(e.target.value)} onBlur={()=>{const t=ttl.trim();if(t)q({title:t},true);else setTtl(item.title)}} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+          <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">{item.type==='book'?'Author':item.type==='movie'?'Director':'Network or creator'}
+            <input id="e-creator" value={item.creator} onChange={e=>q({creator:e.target.value},true)} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+          <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">Year
+            <input id="e-year" inputMode="numeric" value={item.year} onChange={e=>q({year:e.target.value.replace(/\D/g,'').slice(0,4)},true)} className="mt-1 tnum normal-case tracking-normal text-fg font-normal"/></label>
+          <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">Genres (separate with commas)
+            <input id="e-genres" value={gtext} placeholder="Drama, Mystery" onChange={e=>setGtext(e.target.value)} onBlur={()=>{const g=cleanGenres(gtext.split(','));q({genres:g},true);setGtext(g.join(', '))}} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+          <label className="block text-[11px] text-muted font-bold uppercase tracking-[.06em]">Cover image link
+            <input id="e-cover" type="url" inputMode="url" placeholder="https://" value={item.cover} onChange={e=>q({cover:e.target.value.trim()},true)} className="mt-1 normal-case tracking-normal text-fg font-normal"/></label>
+        </div>
+      </details>
 
       {item.type==='book'&&<div className="grid grid-cols-2 gap-2.5">
         <NumField label="Pages read" value={item.pagesRead} onChange={v=>q({pagesRead:v},true)}/>
@@ -791,13 +814,14 @@ function App(){
   const [adding,setAdding]=useState(false);
   const [openId,setOpenId]=useState(null);
   const [toast,setToast]=useState('');
+  const [undo,setUndo]=useState(null);
   const [pending,setPending]=useState(null);
   const [stuck,setStuck]=useState(false);
   useEffect(()=>{const f=()=>setStuck(window.scrollY>90);f();window.addEventListener('scroll',f,{passive:true});return()=>window.removeEventListener('scroll',f)},[]);
   const fileRef=useRef(null);
   const toastT=useRef(0);
 
-  const notify=useCallback(m=>{setToast(m);clearTimeout(toastT.current);toastT.current=setTimeout(()=>setToast(''),3000)},[]);
+  const notify=useCallback((m,undoFn)=>{setToast(m);setUndo(undoFn?()=>undoFn:null);clearTimeout(toastT.current);toastT.current=setTimeout(()=>{setToast('');setUndo(null)},undoFn?8000:3000)},[]);
   const commit=useCallback(list=>{itemsRef.current=list;setItems(list)},[]);
   useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){}},[items]);
 
@@ -807,7 +831,7 @@ function App(){
     commit(itemsRef.current.map(x=>x.id===id?n:x));
     if(n.status==='done'&&cur.status!=='done')notify(`Completed “${n.title}”. Tap a star to rate it.`);
   },[]);
-  const remove=useCallback(id=>{setOpenId(null);commit(itemsRef.current.filter(x=>x.id!==id));notify('Removed from your library')},[]);
+  const remove=useCallback(id=>{const prev=itemsRef.current;setOpenId(null);commit(prev.filter(x=>x.id!==id));notify('Removed from your library',()=>commit(prev))},[]);
   const add=useCallback((c,status)=>{
     commit([blank(c,status),...itemsRef.current]);
     setAdding(false);notify(`Added “${c.title}”`);
@@ -850,9 +874,10 @@ function App(){
   function doImport(mode){
     const list=pending.list,key=pending.key;
     if(key)setTmdbKey(key);
+    const prev=itemsRef.current;
     if(mode==='replace')commit(list);
     else{const m=new Map(itemsRef.current.map(x=>[x.id,x]));list.forEach(x=>m.set(x.id,x));commit([...m.values()])}
-    setPending(null);notify(`Imported ${list.length} item${list.length===1?'':'s'}${key?' and your TMDB key':''}`);
+    setPending(null);notify(`Imported ${list.length} item${list.length===1?'':'s'}${key?' and your TMDB key':''}`,prev.length||mode==='replace'?()=>commit(prev):null);
   }
 
   /* filtering: Type and Status combine (any chosen type AND any chosen status) */
@@ -973,6 +998,7 @@ function App(){
 
       {items.length>0&&<p className="text-xs text-muted text-center mt-2">
         <button type="button" onClick={loadSamples} className="underline bg-transparent border-0 text-muted p-1">Add the 6 sample items</button></p>}
+      {getTmdbKey()&&<p className="text-[11px] text-muted text-center m-0">{TMDB_CREDIT}</p>}
     </main>
 
     {open&&<Detail key={open.id} item={open} onUpdate={update} onRemove={remove} onClose={()=>setOpenId(null)}/>}
@@ -989,7 +1015,9 @@ function App(){
         </div>
       </div></div>}
 
-    {toast&&<div role="status" className="pop fixed left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] rounded-2xl border border-line2 bg-surface2 px-4 py-3 text-sm shadow-2xl" style={{bottom:'max(20px,env(safe-area-inset-bottom,0px))'}}>{toast}</div>}
+    {toast&&<div role="status" className="pop fixed left-1/2 -translate-x-1/2 z-[60] max-w-[92vw] rounded-2xl border border-line2 bg-surface2 pl-4 pr-2 py-2 text-sm shadow-2xl flex items-center gap-2" style={{bottom:'max(20px,env(safe-area-inset-bottom,0px))'}}>
+      <span className="py-1">{toast}</span>
+      {undo&&<button type="button" id="undo-btn" onClick={()=>{undo();setToast('');setUndo(null);clearTimeout(toastT.current)}} className="min-h-[44px] px-4 rounded-xl border-0 font-bold" style={{background:'var(--accent)',color:'var(--ink)'}}>Undo</button>}</div>}
   </div>;
 }
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
