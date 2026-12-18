@@ -1,6 +1,6 @@
 /* Shelfmark service worker: keeps the app itself available offline.
    Library data lives in localStorage and is not touched here. Search APIs and cover images are never cached. */
-const SHELL = 'shelfmark-shell-v1';
+const SHELL = 'shelfmark-shell-v2';
 const FONTS = 'shelfmark-fonts-v1';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
